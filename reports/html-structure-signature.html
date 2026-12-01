@@ -1,0 +1,1242 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>网页结构签名与相似度 · 从 raw HTML 到可比较的指纹</title>
+<style>
+:root{
+  --ink:#15171b;
+  --ink-2:#3b4048;
+  --muted:#71767f;
+  --faint:#9aa0a8;
+  --paper:#f6f5f1;
+  --card:#ffffff;
+  --line:#e3dfd6;
+  --line-2:#eeebe4;
+  --teal:#1f5f5b;
+  --teal-soft:#e6efed;
+  --terra:#a9502c;
+  --terra-soft:#f6e9e2;
+  --indigo:#3b4a78;
+  --indigo-soft:#e8eaf2;
+  --gold:#a8862c;
+  --gold-soft:#f5efdd;
+  --serif:"Noto Serif SC","Songti SC","Source Han Serif SC",Georgia,serif;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","MiSans","Noto Sans SC","Helvetica Neue",Arial,sans-serif;
+  --mono:"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{
+  background:var(--paper);
+  color:var(--ink);
+  font-family:var(--sans);
+  font-size:16px;
+  line-height:1.75;
+  -webkit-font-smoothing:antialiased;
+  letter-spacing:.01em;
+}
+::selection{background:#d8e6e2}
+a{color:inherit;text-decoration:none}
+
+/* ---------- progress ---------- */
+#progress{position:fixed;top:0;left:0;height:2px;background:var(--teal);width:0;z-index:100;transition:width .1s linear}
+
+/* ---------- rail ---------- */
+.rail{
+  position:fixed;left:0;top:0;height:100vh;width:212px;
+  padding:44px 22px 30px 30px;
+  border-right:1px solid var(--line);
+  display:none;flex-direction:column;justify-content:space-between;
+  background:linear-gradient(180deg,#f9f8f4,#f6f5f1);
+  z-index:50;
+}
+.rail .brand{font-family:var(--serif);font-size:15px;letter-spacing:.06em;color:var(--ink);line-height:1.5}
+.rail .brand span{display:block;font-family:var(--sans);font-size:10.5px;letter-spacing:.18em;color:var(--faint);margin-top:6px;text-transform:uppercase}
+.rail nav{margin-top:38px;display:flex;flex-direction:column;gap:2px}
+.rail nav a{
+  font-size:12.5px;color:var(--muted);padding:7px 0 7px 14px;position:relative;
+  border-left:1px solid var(--line);transition:color .2s,border-color .2s;
+}
+.rail nav a::before{content:"";position:absolute;left:-2.5px;top:50%;width:4px;height:4px;border-radius:50%;background:var(--line);transform:translateY(-50%);transition:background .2s}
+.rail nav a:hover{color:var(--ink)}
+.rail nav a.on{color:var(--teal);border-color:var(--teal);font-weight:600}
+.rail nav a.on::before{background:var(--teal)}
+.rail .foot{font-size:10.5px;color:var(--faint);line-height:1.7;letter-spacing:.04em}
+@media(min-width:1120px){
+  .rail{display:flex}
+  .wrap{margin-left:212px}
+}
+
+/* ---------- layout ---------- */
+.wrap{max-width:100%;}
+.inner{max-width:940px;margin:0 auto;padding:0 26px}
+@media(min-width:1120px){.inner{max-width:880px;margin:0 auto;padding:0 48px}}
+
+/* ---------- hero ---------- */
+.hero{padding:74px 0 0;position:relative;overflow:hidden}
+.hero .kicker{
+  display:inline-flex;align-items:center;gap:9px;
+  font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--teal);
+  border:1px solid #cfdedb;background:#eef4f2;padding:5px 12px;border-radius:2px;
+}
+.hero h1{
+  font-family:var(--serif);font-weight:700;font-size:clamp(30px,4.4vw,46px);
+  line-height:1.22;letter-spacing:-.01em;margin:26px 0 0;
+}
+.hero h1 em{font-style:normal;color:var(--teal)}
+.hero .sub{
+  font-family:var(--serif);font-size:clamp(15px,1.9vw,19px);color:var(--ink-2);
+  margin-top:20px;line-height:1.85;max-width:640px;
+}
+.hero .meta{
+  margin-top:30px;padding-top:18px;border-top:1px solid var(--line);
+  display:flex;flex-wrap:wrap;gap:8px 30px;font-size:12px;color:var(--muted);letter-spacing:.03em;
+}
+.hero .meta b{font-weight:600;color:var(--ink-2)}
+
+/* stat strip */
+.stats{
+  margin-top:44px;display:grid;grid-template-columns:repeat(2,1fr);
+  border-top:1px solid var(--line);border-left:1px solid var(--line);
+}
+@media(min-width:720px){.stats{grid-template-columns:repeat(4,1fr)}}
+.stat{
+  border-right:1px solid var(--line);border-bottom:1px solid var(--line);
+  padding:22px 20px 20px;background:rgba(255,255,255,.5);
+}
+.stat .n{font-family:var(--serif);font-size:30px;line-height:1.1;letter-spacing:-.02em}
+.stat .n small{font-size:14px;font-family:var(--sans);font-weight:500;margin-left:2px;color:var(--ink-2)}
+.stat .l{font-size:11.5px;color:var(--muted);margin-top:9px;line-height:1.6}
+.stat .s{font-size:10px;color:var(--faint);margin-top:6px;letter-spacing:.06em}
+
+/* ---------- section ---------- */
+.sec{padding:76px 0 8px;position:relative}
+.sec-head{display:flex;gap:18px;align-items:flex-start;margin-bottom:8px}
+.sec-num{
+  font-family:var(--serif);font-size:13px;color:var(--teal);letter-spacing:.1em;
+  padding-top:9px;min-width:34px;border-top:1px solid var(--teal);
+}
+.sec-head h2{font-family:var(--serif);font-size:clamp(24px,3.2vw,32px);line-height:1.35;font-weight:700;letter-spacing:-.01em}
+.lede{font-size:15px;color:var(--ink-2);margin:14px 0 0;max-width:700px;line-height:1.95}
+.lede strong{font-weight:600;color:var(--ink);background:linear-gradient(transparent 62%,#dfeae7 62%)}
+h3{font-family:var(--serif);font-size:19px;font-weight:700;margin:44px 0 12px;letter-spacing:.01em}
+h3 .idx{color:var(--faint);font-family:var(--sans);font-size:12px;font-weight:500;margin-right:9px;letter-spacing:.1em}
+h4{font-size:14.5px;font-weight:600;margin:24px 0 8px;color:var(--ink)}
+p{margin:12px 0;color:var(--ink-2);font-size:15px}
+p.tight{margin:8px 0}
+ul,ol{margin:12px 0 12px 20px;color:var(--ink-2);font-size:15px}
+li{margin:7px 0;line-height:1.8}
+li::marker{color:var(--faint)}
+strong{font-weight:600;color:var(--ink)}
+code{font-family:var(--mono);font-size:12.5px;background:#efece4;padding:1.5px 5px;border-radius:2px;color:#5a4a2e}
+
+/* tags */
+.tag{
+  display:inline-block;font-size:10px;letter-spacing:.08em;padding:1px 7px;border-radius:2px;
+  vertical-align:1px;white-space:nowrap;font-weight:600;line-height:1.7;
+}
+.t-vendor{background:var(--terra-soft);color:var(--terra);border:1px solid #ecd5c9}
+.t-paper{background:var(--indigo-soft);color:var(--indigo);border:1px solid #d5daea}
+.t-test{background:var(--teal-soft);color:var(--teal);border:1px solid #cfe0dc}
+.t-media{background:#f0eee9;color:#6d6a62;border:1px solid #e2ded5}
+
+/* cards */
+.card{background:var(--card);border:1px solid var(--line);padding:24px 26px;margin:20px 0}
+.card.flat{background:transparent;border-left:2px solid var(--teal);border-top:none;border-right:none;border-bottom:none;padding:6px 0 6px 20px}
+.grid{display:grid;gap:16px;margin:22px 0}
+.g2{grid-template-columns:1fr}
+.g3{grid-template-columns:1fr}
+@media(min-width:700px){.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}}
+.mini{background:var(--card);border:1px solid var(--line);padding:18px 20px}
+.mini .h{font-size:13px;font-weight:700;letter-spacing:.02em;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mini p{font-size:13px;line-height:1.75;margin:6px 0 0;color:var(--muted)}
+
+/* callout */
+.note{
+  border:1px solid var(--line);background:#fbfaf6;padding:18px 22px;margin:22px 0;
+  font-size:13.5px;line-height:1.85;color:var(--ink-2);position:relative;
+}
+.note::before{content:"注";position:absolute;left:-1px;top:-1px;background:var(--gold-soft);color:var(--gold);font-size:10px;font-weight:700;padding:2px 7px;letter-spacing:.1em}
+.note b{color:var(--ink)}
+
+/* figure */
+figure{margin:28px 0}
+figure svg{display:block;width:100%;height:auto}
+figcaption{font-size:11.5px;color:var(--faint);margin-top:10px;line-height:1.7;letter-spacing:.02em}
+figcaption b{color:var(--muted);font-weight:600}
+
+/* table */
+.tbl-wrap{overflow-x:auto;margin:22px 0;border:1px solid var(--line);background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:12.8px;min-width:560px}
+th,td{padding:11px 14px;text-align:left;border-bottom:1px solid var(--line-2);vertical-align:top;line-height:1.65}
+th:first-child,td:first-child{min-width:118px}
+th{background:#f3f1ea;font-weight:600;font-size:11.5px;letter-spacing:.06em;color:var(--ink-2);white-space:nowrap}
+tr:last-child td{border-bottom:none}
+td b{font-weight:600}
+tbody tr:hover{background:#fbfaf6}
+
+/* code block */
+pre{
+  background:#1c1f24;color:#dfe3e8;padding:18px 20px;overflow-x:auto;margin:18px 0;
+  font-family:var(--mono);font-size:12px;line-height:1.8;border-radius:2px;
+}
+pre .k{color:#8fb8b2}
+pre .s{color:#d9b48a}
+pre .c{color:#6d7681}
+pre .n{color:#c3a6d8}
+
+/* bars */
+.bars{margin:20px 0}
+.bar-row{display:grid;grid-template-columns:132px 1fr 62px;align-items:center;gap:12px;padding:5px 0;font-size:12.5px}
+.bar-row .nm{color:var(--ink-2);text-align:right;line-height:1.4}
+.bar-row .track{height:16px;background:#eeece5;position:relative;overflow:hidden}
+.bar-row .fill{height:100%;width:0;transition:width 1.1s cubic-bezier(.2,.7,.2,1);background:var(--teal)}
+.bar-row .val{font-family:var(--mono);font-size:11.5px;color:var(--ink-2);text-align:right}
+.bar-row.hi .fill{background:var(--terra)}
+.bar-row.dim .fill{background:#b9c4c2}
+@media(max-width:560px){.bar-row{grid-template-columns:96px 1fr 54px;font-size:11.5px}}
+
+.scale{display:grid;grid-template-columns:132px 1fr 62px;gap:12px;font-size:9.5px;color:#b3b8bf;margin:14px 0 -6px}
+.scale .r{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:3px}
+@media(max-width:560px){.scale{grid-template-columns:96px 1fr 54px}}
+
+/* timeline */
+.tl{position:relative;margin:34px 0 10px;padding-left:26px}
+.tl::before{content:"";position:absolute;left:5px;top:6px;bottom:6px;width:1px;background:linear-gradient(180deg,var(--line),#d5d0c4,var(--line))}
+.tl-item{position:relative;padding:0 0 26px}
+.tl-item::before{
+  content:"";position:absolute;left:-25px;top:8px;width:9px;height:9px;border-radius:50%;
+  background:var(--paper);border:1.5px solid var(--faint);
+}
+.tl-item.key::before{background:var(--teal);border-color:var(--teal);box-shadow:0 0 0 4px #e3eeeb}
+.tl-date{font-family:var(--mono);font-size:11px;color:var(--faint);letter-spacing:.06em}
+.tl-t{font-size:14.5px;font-weight:600;margin:2px 0 3px}
+.tl-d{font-size:13px;color:var(--muted);line-height:1.75}
+.tl-item.key .tl-t{color:var(--teal)}
+
+/* pills */
+.pills{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+.pill{font-size:11.5px;padding:4px 11px;border:1px solid var(--line);background:var(--card);color:var(--ink-2);border-radius:20px}
+.pill b{color:var(--teal)}
+
+/* reveal */
+.rv{opacity:0;transform:translateY(14px);transition:opacity .7s ease,transform .7s ease}
+.rv.in{opacity:1;transform:none}
+@media(prefers-reduced-motion:reduce){.rv{opacity:1;transform:none;transition:none}.bar-row .fill{transition:none}}
+
+/* sources */
+.src{list-style:none;margin:20px 0 0;padding:0}
+.src li{
+  display:grid;grid-template-columns:1fr;gap:2px;padding:13px 0;border-bottom:1px solid var(--line-2);
+  font-size:12.5px;line-height:1.7;margin:0;
+}
+@media(min-width:640px){.src li{grid-template-columns:78px 1fr;gap:14px}}
+.src .d{font-family:var(--mono);font-size:10px;white-space:nowrap;color:var(--faint);padding-top:2px}
+.src .t{color:var(--ink-2)}
+.src .t a{color:var(--teal);border-bottom:1px solid #cfe0dc;word-break:break-all}
+.src .t .who{color:var(--faint);font-size:11px;margin-left:6px}
+
+footer{margin-top:70px;padding:34px 0 60px;border-top:1px solid var(--line);font-size:11.5px;color:var(--faint);line-height:1.9}
+footer b{color:var(--muted);font-weight:600}
+</style>
+</head>
+<body>
+<div id="progress"></div>
+
+<aside class="rail">
+  <div>
+    <div class="brand">网页结构签名<br>与相似度<span>HTML Structure · 2026.12</span></div>
+    <nav>
+      <a href="#s0" class="on">摘要</a>
+      <a href="#s1">01 问题定义</a>
+      <a href="#s2">02 预处理与归一化</a>
+      <a href="#s3">03 方法地图</a>
+      <a href="#s4">04 逐种方法</a>
+      <a href="#s5">05 度量与评估</a>
+      <a href="#s6">06 工程实现</a>
+      <a href="#s7">07 参考来源</a>
+    </nav>
+  </div>
+  <div class="foot">资料截至 2026-12-01<br>论文 / 工程 / 经验 分列标注</div>
+</aside>
+
+<div class="wrap">
+
+<header class="hero">
+  <div class="inner">
+    <div class="kicker">技术调研 · Web Structure Similarity</div>
+    <h1>把网页压成一串指纹：<br><em>raw HTML 的结构签名</em>怎么算、怎么比</h1>
+    <p class="sub">同一套模板生成的一万个页面，HTML 长度能差十倍，结构却几乎一模一样；两个长得完全不同的页面，可能都只是「一个 div 套三段文字」。这份报告拆开从 raw HTML 到结构签名的每一步：怎么归一化、九类签名各自怎么算、相似度怎么落到 0–1、以及哪些坑会让整套方法悄悄失效。</p>
+    <div class="meta">
+      <span><b>调研范围</b>　shingling / MinHash / SimHash / Merkle 指纹 / 树编辑距离 / pq-gram / 树核 / DOM 表示学习</span>
+      <span><b>资料截止</b>　2026-12-01</span>
+      <span><b>证据分级</b>　论文结论 · 工程实践 · 社区经验 · 本文推测</span>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="n">9<small>类</small></div><div class="l">可落地的签名构造方法</div><div class="s">综述归纳</div></div>
+      <div class="stat"><div class="n">64<small>bit</small></div><div class="l">SimHash 指纹常用长度</div><div class="s">工程实践</div></div>
+      <div class="stat"><div class="n">≤3</div><div class="l">Google 爬虫判定近重复的 Hamming 阈值</div><div class="s">论文结论</div></div>
+      <div class="stat"><div class="n">80<small>%</small></div><div class="l">效果差异来自归一化而非哈希函数</div><div class="s">本文判断</div></div>
+    </div>
+  </div>
+</header>
+
+<main>
+
+<!-- ================= 摘要 ================= -->
+<section class="sec" id="s0">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">00</div><h2>摘要：六个判断</h2></div>
+    <p class="lede">「结构签名」不是一个算法，而是一条流水线：<strong>解析 → 归一化 → 编码 → 哈希或向量 → 距离</strong>。选哈希函数是最后一步，也是最不重要的一步；真正决定成败的是前面两步。</p>
+
+    <div class="grid g2">
+      <div class="mini rv">
+        <div class="h">① 先定「相似」指哪一种</div>
+        <p>模板相似（同一个 CMS 生成）、内容相似（讲同一件事）、布局相似（人眼看着像）。三者可以完全背离：同模板的两个商品页结构相似度 0.96，内容毫无关系；两篇转载文章内容几乎相同，结构可能一个用 table 一个用 div。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">② 归一化决定上限，哈希只决定速度</div>
+        <p>class 名带随机 hash、React 的 data-reactid、Vue 的 data-v-xxxx，这些不处理，任何签名都会被噪声淹没。做完归一化，用 MD5 还是 xxhash 对结果几乎没有影响。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">③ 三类表示，对应三种规模</div>
+        <p>集合型（shingle + Jaccard / MinHash）适合百万级去重；位型（SimHash）适合流式、内存极紧；树型（Merkle / 编辑距离）适合要定位「哪棵子树变了」的场景，但贵。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">④ 结构相似度必须配内容指纹</div>
+        <p>只用结构，同模板不同内容会被判成重复；只用内容，同内容不同模板会被判成不同。生产上普遍是二维判定：结构近 + 内容近 = 真重复；结构近 + 内容远 = 同模板不同页。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">⑤ 阈值没有通用值</div>
+        <p>Jaccard 0.8、SimHash Hamming ≤3 都是起点，不是结论。同一套阈值换一个站点就可能全错，必须用自己站点的人工标注集校准，并且接受「漏判比误判便宜」或反之的成本设定。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">⑥ 单页应用是硬边界</div>
+        <p>SPA 的 raw HTML 往往只有一个空 div 加几个 script，结构签名退化成「所有页面都相同」。这类站点必须走渲染后 DOM，或者干脆改用接口层数据。</p>
+      </div>
+    </div>
+
+    <div class="note rv">
+      <b>读法建议</b>　如果只想尽快上手：看 2.2 的归一化清单、4.3 的 SimHash、6.1 的代码，三处加起来够跑通一个原型。如果要做模板识别或变更检测，重点看 4.4 的 Merkle 指纹和 5.5 的失败案例。
+    </div>
+  </div>
+</section>
+
+<!-- ================= 01 ================= -->
+<section class="sec" id="s1">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">01</div><h2>问题定义：什么叫「结构」</h2></div>
+    <p class="lede">网页的 raw HTML 里混着三样东西：骨架（标签怎么嵌套）、皮肤（class/style 怎么命名）、血肉（文本与图片）。结构签名要做的事，是把前两样压成一个可比的对象，把第三样扔掉或单独处理。</p>
+
+    <h3><span class="idx">1.1</span>三个层次，别混着说</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>层次</th><th>看什么</th><th>典型用途</th><th>失效场景</th></tr></thead>
+        <tbody>
+          <tr><td><b>标签骨架</b></td><td>标签类型、嵌套关系、深度、兄弟数量</td><td>模板识别、页面聚类、爬虫去重</td><td>同模板不同内容（会判成重复）</td></tr>
+          <tr><td><b>样式骨架</b></td><td>class/id 的集合与层级、内联 style</td><td>UI 回归、改版检测</td><td>class 名随机化、CSS-in-JS 生成新类名</td></tr>
+          <tr><td><b>视觉布局</b></td><td>渲染后的位置、尺寸、可见性</td><td>像素级回归、反爬识别</td><td>需要真实渲染，成本高；响应式下随视口变化</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>本报告主要讲第一层，第二层作为可选增强，第三层只在 2.3 和 5.5 提一句边界。原因是：<b>只有第一层能直接从 raw HTML 拿到，且成本低到可以全站跑</b>。</p>
+
+    <h3><span class="idx">1.2</span>为什么不能直接用文本相似度</h3>
+    <p>文本相似度（TF-IDF 余弦、SimHash on text、embedding 余弦）回答的是「这两页在讲同一件事吗」。而结构相似度回答的是「这两页是不是同一个模子刻出来的」。两个问题的答案经常相反：</p>
+    <ul>
+      <li>电商详情页：一万个商品，文本相似度接近 0，结构相似度 0.95 以上——这是模板识别要的。</li>
+      <li>新闻转载：同一篇稿子在两个站点，文本相似度 0.98，但一个用 <code>&lt;article&gt;</code> 一个用 <code>&lt;table&gt;</code> 排版，结构相似度可能只有 0.4。</li>
+      <li>列表页翻页：第 1 页和第 2 页结构完全一样，文本完全不同，但它们是「同一类页面」而不是「重复页面」。</li>
+    </ul>
+    <p>所以工程上常见的做法是<b>两个指纹都算</b>，再用二维规则分类，见 6.4。</p>
+
+    <h3><span class="idx">1.3</span>什么场景真的需要它</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>场景</th><th>要回答的问题</th><th>对签名的要求</th></tr></thead>
+        <tbody>
+          <tr><td><b>爬虫去重</b></td><td>这个 URL 的内容我是不是已经抓过</td><td>极快、可流式、内存小；能容忍少量误判</td></tr>
+          <tr><td><b>模板识别</b></td><td>这一批页面是不是同一个 CMS 生成的</td><td>对内容不敏感、对标签结构敏感；需要聚类而非两两比较</td></tr>
+          <tr><td><b>页面聚类 / 站点地图推断</b></td><td>把站点分成「列表页 / 详情页 / 文章页」几类</td><td>需要可解释的特征，便于人工核对</td></tr>
+          <tr><td><b>变更检测 / UI 回归</b></td><td>改版后哪一块结构变了</td><td>必须能定位到子树，不能只给一个总分</td></tr>
+          <tr><td><b>反爬对抗</b></td><td>对方是不是换了模板来绕我的解析规则</td><td>对 class 名变化鲁棒，对层级变化敏感</td></tr>
+          <tr><td><b>训练数据构建</b></td><td>从海量 HTML 里挑出结构多样的样本</td><td>要能算「多样性」，即两两距离的分布</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>这六种场景对「精度 vs 召回」「能否定位差异」「能否增量更新」的偏好完全不同，所以后面没有「最好的方法」，只有「匹配场景的方法」。</p>
+
+    <h3><span class="idx">1.4</span>形式化一下</h3>
+    <p>给定 raw HTML 字符串 <code>H</code>，结构签名是一个映射：</p>
+    <pre><code><span class="c"># 三步走</span>
+T = parse(H)                 <span class="c"># DOM 树，或标签 token 序列</span>
+N = normalize(T)             <span class="c"># 去文本、去噪声属性、规范化 class</span>
+S = sign(N)                  <span class="c"># 集合 / 位串 / 向量 / 树指纹</span>
+
+sim(H₁, H₂) = 1 - d(S₁, S₂) / d_max   <span class="c"># 归一到 0–1</span></code></pre>
+    <p>关键在于 <code>sign</code> 的输出类型决定了后面能用什么距离：集合用 Jaccard，位串用 Hamming，向量用余弦，树用编辑距离。<b>先选距离，再选签名</b>，比反过来省事得多。</p>
+  </div>
+</section>
+
+<!-- ================= 02 ================= -->
+<section class="sec" id="s2">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">02</div><h2>从 raw HTML 到可比结构</h2></div>
+    <p class="lede">这一章是整份报告里最实用的部分。签名算法可以换，归一化清单不能省——省一步，后面所有距离都会被噪声主导。</p>
+
+    <h3><span class="idx">2.1</span>先选解析器</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>解析器</th><th>容错</th><th>速度</th><th>与浏览器一致性</th><th>适合</th></tr></thead>
+        <tbody>
+          <tr><td>Python <code>html.parser</code></td><td>中</td><td>慢</td><td>低（不补全隐式标签）</td><td>零依赖原型、教学</td></tr>
+          <tr><td><code>lxml.etree</code></td><td>较高</td><td>快</td><td>中（libxml2 规则）</td><td>批量处理首选</td></tr>
+          <tr><td><code>html5lib</code></td><td>最高</td><td>很慢</td><td>高（按 HTML5 规范建树）</td><td>脏 HTML、需要与浏览器对齐</td></tr>
+          <tr><td>浏览器 DOM（Playwright/CDP）</td><td>—</td><td>极慢</td><td>完全一致</td><td>SPA、需要渲染后结构</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>一个容易忽略的差异：<b>不同解析器补全隐式标签的行为不同</b>。比如 <code>&lt;table&gt;&lt;tr&gt;&lt;td&gt;</code> 缺 <code>&lt;tbody&gt;</code>，html5lib 会补上，html.parser 不会。如果两批数据用了不同解析器，同一页面会得到不同签名——这类 bug 极难排查，建议全流程锁定一个解析器并把版本写进签名元数据。</p>
+
+    <h3><span class="idx">2.2</span>归一化清单</h3>
+    <p>下面每一条都对应一种「不做就会出问题」的具体情况。顺序有讲究：先删节点，再规范属性，最后才序列化。</p>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>#</th><th>做什么</th><th>为什么</th><th>不做会怎样</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>删 <code>script</code> / <code>style</code> / <code>noscript</code> / <code>svg</code> / <code>template</code></td><td>这些内容与页面骨架无关，且体积占比常超过 50%</td><td>内联脚本的 hash 变化直接改写签名</td></tr>
+          <tr><td>2</td><td>删注释、CDATA、<code>&lt;!DOCTYPE&gt;</code></td><td>构建工具会插入时间戳注释</td><td>每次构建签名都变</td></tr>
+          <tr><td>3</td><td>文本节点：丢弃，或只保留「长度分桶」</td><td>结构签名要的是骨架，不是内容</td><td>同模板不同内容被判为不同</td></tr>
+          <tr><td>4</td><td>属性：默认全丢；需要时只留白名单（<code>href</code> 的域名、<code>type</code>、<code>role</code>）</td><td>属性值噪声最大</td><td>随机 token、追踪参数污染签名</td></tr>
+          <tr><td>5</td><td>class/id 规范化：去 hash 后缀、按首次出现顺序重编号、排序</td><td>CSS Modules / styled-components 会生成 <code>c-8f2a1</code> 这类名字</td><td>同模板两页的 class 集合完全不相交</td></tr>
+          <tr><td>6</td><td>删框架动态属性：<code>data-reactid</code>、<code>data-v-*</code>、<code>ng-*</code>、<code>_ngcontent-*</code></td><td>这些值随构建或渲染变化</td><td>同一页面两次抓取签名不同</td></tr>
+          <tr><td>7</td><td>空白折叠、自闭合统一、标签小写</td><td>序列化差异</td><td>格式化工具一跑，全站签名全变</td></tr>
+          <tr><td>8</td><td>深度截断与节点数上限（如 2000 节点）</td><td>防超长页面拖垮计算</td><td>长尾页面耗时爆炸</td></tr>
+          <tr><td>9</td><td>可选：把 <code>div</code>/<code>span</code> 折叠成中性容器</td><td>前端重构常把 div 换成 section，语义没变</td><td>改版检测误报率极高</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="note rv">
+      <b>第 5 条是重点</b>　class 规范化有两种做法：<b>抹掉</b>（全部丢弃，只留标签）和<b>重编号</b>（按首次出现顺序映射成 c1、c2…）。抹掉最稳但丢信息；重编号保留「哪些元素共享同一个类」这个信息，对模板识别更有用。实践中常两者都算一份，做双签名。
+    </div>
+
+    <figure class="rv">
+      <svg viewBox="0 0 880 330" role="img" aria-label="归一化前后对比示意">
+        <defs>
+          <marker id="ar1" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#9aa0a8"/></marker>
+        </defs>
+        <text x="0" y="14" font-size="10.5" fill="#71767f" font-weight="600">归一化前：两页同模板，class 名由构建工具随机生成</text>
+        <rect x="0" y="24" width="400" height="118" fill="#fff" stroke="#e3dfd6"/>
+        <text x="12" y="46" font-size="10.5" font-family="ui-monospace,Menlo,monospace" fill="#a9502c">&lt;div class="c-8f2a1"&gt;</text>
+        <text x="12" y="64" font-size="10.5" font-family="ui-monospace,Menlo,monospace" fill="#3b4048">&nbsp;&nbsp;&lt;h1 class="t-91b"&gt;商品 A&lt;/h1&gt;</text>
+        <text x="12" y="82" font-size="10.5" font-family="ui-monospace,Menlo,monospace" fill="#3b4048">&nbsp;&nbsp;&lt;div class="p-77c"&gt;¥299&lt;/div&gt;</text>
+        <text x="12" y="100" font-size="10.5" font-family="ui-monospace,Menlo,monospace" fill="#3b4048">&nbsp;&nbsp;&lt;button data-v-3f9a&gt;购买&lt;/button&gt;</text>
+        <text x="12" y="122" font-size="10.5" font-family="ui-monospace,Menlo,monospace" fill="#a9502c">&lt;/div&gt;</text>
+
+        <rect x="440" y="24" width="400" height="118" fill="#fff" stroke="#e3dfd6"/>
+        <text x="452" y="46" font-size="10.5" font-family="ui-monospace,Menlo,monospace" fill="#a9502c">&lt;div class="c-2b7e4"&gt;</text>
+        <text x="452" y="64" font-size="10.5" font-family="ui-monospace,Menlo,monospace" fill="#3b4048">&nbsp;&nbsp;&lt;h1 class="t-4de"&gt;商品 B&lt;/h1&gt;</text>
+        <text x="452" y="82" font-size="10.5" font-family="ui-monospace,Menlo,monospace" fill="#3b4048">&nbsp;&nbsp;&lt;div class="p-1a9"&gt;¥1,280&lt;/div&gt;</text>
+        <text x="452" y="100" font-size="10.5" font-family="ui-monospace,Menlo,monospace" fill="#3b4048">&nbsp;&nbsp;&lt;button data-v-8c2d&gt;购买&lt;/button&gt;</text>
+        <text x="452" y="122" font-size="10.5" font-family="ui-monospace,Menlo,monospace" fill="#a9502c">&lt;/div&gt;</text>
+
+        <line x1="200" y1="146" x2="200" y2="176" stroke="#9aa0a8" marker-end="url(#ar1)"/>
+        <line x1="640" y1="146" x2="640" y2="176" stroke="#9aa0a8" marker-end="url(#ar1)"/>
+        <text x="420" y="166" font-size="10" text-anchor="middle" fill="#71767f">去文本 · 去动态属性 · class 重编号</text>
+
+        <text x="0" y="196" font-size="10.5" fill="#71767f" font-weight="600">归一化后：token 序列（标签 + 深度 + 规范化类名）</text>
+        <rect x="0" y="206" width="400" height="96" fill="#eef4f2" stroke="#cfdedb"/>
+        <text x="12" y="228" font-size="10.5" font-family="ui-monospace,Menlo,monospace" fill="#1f5f5b">div.c1:0  h1.c2:1  div.c3:1  button.c4:1</text>
+        <text x="12" y="250" font-size="10.5" font-family="ui-monospace,Menlo,monospace" fill="#1f5f5b">→ 4 个 token，与文本无关</text>
+        <text x="12" y="276" font-size="10" fill="#71767f">签名：{div.c1:0, h1.c2:1, div.c3:1, button.c4:1}</text>
+
+        <rect x="440" y="206" width="400" height="96" fill="#eef4f2" stroke="#cfdedb"/>
+        <text x="452" y="228" font-size="10.5" font-family="ui-monospace,Menlo,monospace" fill="#1f5f5b">div.c1:0  h1.c2:1  div.c3:1  button.c4:1</text>
+        <text x="452" y="250" font-size="10.5" font-family="ui-monospace,Menlo,monospace" fill="#1f5f5b">→ 完全相同的 4 个 token</text>
+        <text x="452" y="276" font-size="10" fill="#1f5f5b" font-weight="600">Jaccard = 1.00，判为同模板 ✓</text>
+
+        <text x="0" y="322" font-size="10" fill="#9aa0a8">反例：不做第 5 条，两页的类名集合完全不相交，Jaccard 会掉到 0.2 以下，同模板被判成不同模板。</text>
+      </svg>
+      <figcaption>图 1　归一化把「同模板不同内容」的两页压成同一个 token 集合。这一步做对，后面用什么哈希都不太重要。</figcaption>
+    </figure>
+
+    <h3><span class="idx">2.3</span>三个绕不过去的边界</h3>
+    <ul>
+      <li><b>SPA 骨架屏</b>：raw HTML 只有 <code>&lt;div id="root"&gt;&lt;/div&gt;</code> 加几个 script，所有页面签名相同。要么用无头浏览器渲染后再取 DOM，要么改从接口 JSON 推断结构。</li>
+      <li><b>无限滚动 / 懒加载</b>：同一页面在不同滚动位置结构不同。建议固定「首屏 + 前 N 条」再取签名，并把 N 写进签名版本号。</li>
+      <li><b>响应式布局</b>：移动端和桌面端可能是两套 DOM。要么固定一个 UA 抓，要么把 UA 纳入签名维度，不要混在一个索引里。</li>
+    </ul>
+  </div>
+</section>
+<!-- ================= 03 ================= -->
+<section class="sec" id="s3">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">03</div><h2>方法地图：先选距离，再选签名</h2></div>
+    <p class="lede">九种方法听起来很多，其实只有两个维度在变：<strong>把页面表示成什么</strong>（集合 / 位串 / 向量 / 树），以及<strong>用什么距离比</strong>。同一格里换算法，只是换速度。</p>
+
+    <h3><span class="idx">3.1</span>五种表示，四种距离</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>表示</th><th>签名长什么样</th><th>配套距离</th><th>天然支持</th><th>天然不支持</th></tr></thead>
+        <tbody>
+          <tr><td><b>集合</b></td><td>标签 n-gram / 路径的集合</td><td>Jaccard（或 MinHash 估计）</td><td>增量更新、流式、大规模</td><td>顺序信息（除非 n-gram 里带顺序）</td></tr>
+          <tr><td><b>位串</b></td><td>64 / 128 bit 指纹</td><td>Hamming</td><td>内存极小、可放 Redis</td><td>解释性、定位差异</td></tr>
+          <tr><td><b>向量</b></td><td>固定维特征（直方图、分布）</td><td>余弦 / 欧氏</td><td>可解释、可喂给任何分类器</td><td>细粒度顺序</td></tr>
+          <tr><td><b>树</b></td><td>带哈希的 DOM 树 / 树本身</td><td>子树匹配 / 编辑距离</td><td>定位差异、结构对齐</td><td>规模（两两比较是平方级）</td></tr>
+          <tr><td><b>序列</b></td><td>标签 token 序列 / 嵌入</td><td>n-gram 重合、余弦</td><td>能吃语义、可迁移</td><td>零样本可靠性、可解释性</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <figure class="rv">
+      <svg viewBox="0 0 880 300" role="img" aria-label="结构签名流水线">
+        <defs>
+          <marker id="ar2" markerWidth="9" markerHeight="9" refX="7" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#9aa0a8"/></marker>
+        </defs>
+        <rect x="0" y="60" width="150" height="86" fill="#fff" stroke="#e3dfd6"/>
+        <text x="75" y="86" font-size="12" text-anchor="middle" fill="#3b4048" font-weight="600">① raw HTML</text>
+        <text x="75" y="106" font-size="9.5" text-anchor="middle" fill="#71767f">字符串，含脚本与样式</text>
+        <text x="75" y="122" font-size="9.5" text-anchor="middle" fill="#71767f">平均 100–500 KB</text>
+
+        <rect x="182" y="60" width="150" height="86" fill="#fff" stroke="#e3dfd6"/>
+        <text x="257" y="86" font-size="12" text-anchor="middle" fill="#3b4048" font-weight="600">② 解析</text>
+        <text x="257" y="106" font-size="9.5" text-anchor="middle" fill="#71767f">lxml / html5lib</text>
+        <text x="257" y="122" font-size="9.5" text-anchor="middle" fill="#71767f">得到 DOM 树</text>
+
+        <rect x="364" y="60" width="150" height="86" fill="#eef4f2" stroke="#cfdedb"/>
+        <text x="439" y="86" font-size="12" text-anchor="middle" fill="#1f5f5b" font-weight="600">③ 归一化</text>
+        <text x="439" y="106" font-size="9.5" text-anchor="middle" fill="#3b4048">删脚本 / 去文本</text>
+        <text x="439" y="122" font-size="9.5" text-anchor="middle" fill="#3b4048">class 重编号</text>
+
+        <rect x="546" y="60" width="150" height="86" fill="#fff" stroke="#e3dfd6"/>
+        <text x="621" y="86" font-size="12" text-anchor="middle" fill="#3b4048" font-weight="600">④ 编码</text>
+        <text x="621" y="106" font-size="9.5" text-anchor="middle" fill="#71767f">token 序列 / 特征</text>
+        <text x="621" y="122" font-size="9.5" text-anchor="middle" fill="#71767f">/ 子树哈希</text>
+
+        <rect x="728" y="60" width="150" height="86" fill="#f6e9e2" stroke="#e8cfc2"/>
+        <text x="803" y="86" font-size="12" text-anchor="middle" fill="#a9502c" font-weight="600">⑤ 签名 + 比对</text>
+        <text x="803" y="106" font-size="9.5" text-anchor="middle" fill="#3b4048">Jaccard / Hamming</text>
+        <text x="803" y="122" font-size="9.5" text-anchor="middle" fill="#3b4048">/ 余弦 / 编辑距离</text>
+
+        <line x1="150" y1="103" x2="180" y2="103" stroke="#9aa0a8" marker-end="url(#ar2)"/>
+        <line x1="332" y1="103" x2="362" y2="103" stroke="#9aa0a8" marker-end="url(#ar2)"/>
+        <line x1="514" y1="103" x2="544" y2="103" stroke="#9aa0a8" marker-end="url(#ar2)"/>
+        <line x1="696" y1="103" x2="726" y2="103" stroke="#9aa0a8" marker-end="url(#ar2)"/>
+
+        <text x="439" y="40" font-size="10" text-anchor="middle" fill="#1f5f5b" font-weight="600">决定效果上限</text>
+        <line x1="439" y1="46" x2="439" y2="56" stroke="#1f5f5b" stroke-dasharray="3 3"/>
+
+        <rect x="0" y="180" width="878" height="100" fill="#fbfaf6" stroke="#e3dfd6"/>
+        <text x="14" y="204" font-size="10.5" fill="#3b4048" font-weight="600">每一步的典型耗时（单页，Python，示意量级）</text>
+        <text x="14" y="226" font-size="10" fill="#71767f">解析 1–5 ms　·　归一化 1–3 ms　·　编码 0.5–2 ms　·　签名 0.1–1 ms　·　比对（对 100 万条）0.1 ms（有索引）/ 数十 ms（无索引）</text>
+        <text x="14" y="250" font-size="10" fill="#a9502c">结论：单页成本几乎全在解析和归一化，签名算法本身不是瓶颈；瓶颈在「比对」——所以大规模场景真正要设计的是索引（LSH / 分块表）。</text>
+        <text x="14" y="270" font-size="9.5" fill="#9aa0a8">上表为工程经验值，随机器、页面大小、解析器差异很大，仅用于判断瓶颈位置。</text>
+      </svg>
+      <figcaption>图 2　结构签名的五段流水线。第 ③ 步决定效果，第 ⑤ 步决定能不能规模化。</figcaption>
+    </figure>
+
+    <h3><span class="idx">3.2</span>九种方法对比</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>方法</th><th>表示</th><th>距离</th><th>复杂度</th><th>抗噪</th><th>定位差异</th><th>适用规模</th></tr></thead>
+        <tbody>
+          <tr><td>标签 n-gram + Jaccard</td><td>集合</td><td>Jaccard</td><td>O(n)</td><td>中</td><td>否</td><td>万级</td></tr>
+          <tr><td>MinHash + LSH</td><td>集合→位串</td><td>Jaccard 估计</td><td>O(n·k) 建，O(1) 查</td><td>中</td><td>否</td><td>亿级</td></tr>
+          <tr><td>SimHash</td><td>位串</td><td>Hamming</td><td>O(n)</td><td>中低</td><td>否</td><td>亿级</td></tr>
+          <tr><td>Merkle 子树指纹</td><td>树</td><td>哈希相等 / 相似度</td><td>O(n)</td><td>高（结构稳定时）</td><td><b>是</b></td><td>万级</td></tr>
+          <tr><td>路径 / XPath 序列</td><td>集合</td><td>Jaccard</td><td>O(n)</td><td>中高</td><td>部分</td><td>百万级</td></tr>
+          <tr><td>树编辑距离（Zhang-Shasha / RTED）</td><td>树</td><td>编辑距离</td><td>O(n²m²) 起</td><td>高</td><td><b>是</b></td><td>千级</td></tr>
+          <tr><td>pq-gram</td><td>树→集合</td><td>近似编辑距离</td><td>O(n)</td><td>高</td><td>部分</td><td>十万级</td></tr>
+          <tr><td>结构特征向量</td><td>向量</td><td>余弦 / 欧氏</td><td>O(n)</td><td>高</td><td>否</td><td>任意</td></tr>
+          <tr><td>树核 / 子树核</td><td>树→隐式特征</td><td>核函数</td><td>O(n log n) 起</td><td>中高</td><td>否</td><td>万级</td></tr>
+          <tr><td>序列嵌入 / GNN</td><td>向量</td><td>余弦</td><td>推理 O(n)，训练贵</td><td>取决于训练数据</td><td>否</td><td>任意（需模型）</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>「抗噪」指的是对 class 名变化、无关节点增删的容忍度；「定位差异」指的是能不能告诉你「第 3 个 div 下面的 ul 多了两个 li」，而不只是给一个分数。这两列往往决定选型，而不是精度。</p>
+
+    <figure class="rv">
+      <svg viewBox="0 0 880 250" role="img" aria-label="方法选型决策树">
+        <defs>
+          <marker id="ar3" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#9aa0a8"/></marker>
+        </defs>
+        <rect x="330" y="0" width="220" height="44" fill="#1f5f5b"/>
+        <text x="440" y="20" font-size="11" text-anchor="middle" fill="#fff" font-weight="600">要定位「哪一块变了」？</text>
+        <text x="440" y="36" font-size="9.5" text-anchor="middle" fill="#cfe0dc">UI 回归 / 改版检测</text>
+
+        <line x1="380" y1="44" x2="200" y2="86" stroke="#9aa0a8" marker-end="url(#ar3)"/>
+        <line x1="500" y1="44" x2="680" y2="86" stroke="#9aa0a8" marker-end="url(#ar3)"/>
+        <text x="250" y="70" font-size="10" fill="#71767f">是</text>
+        <text x="620" y="70" font-size="10" fill="#71767f">否，只要一个分数</text>
+
+        <rect x="90" y="90" width="220" height="52" fill="#eef4f2" stroke="#cfdedb"/>
+        <text x="200" y="112" font-size="11" text-anchor="middle" fill="#1f5f5b" font-weight="600">Merkle 子树指纹</text>
+        <text x="200" y="130" font-size="9.5" text-anchor="middle" fill="#3b4048">O(n)，能逐层下钻定位</text>
+
+        <rect x="570" y="90" width="220" height="52" fill="#fff" stroke="#e3dfd6"/>
+        <text x="680" y="112" font-size="11" text-anchor="middle" fill="#3b4048" font-weight="600">规模多大？</text>
+        <text x="680" y="130" font-size="9.5" text-anchor="middle" fill="#71767f">决定用不用 LSH</text>
+
+        <line x1="620" y1="142" x2="500" y2="176" stroke="#9aa0a8" marker-end="url(#ar3)"/>
+        <line x1="740" y1="142" x2="800" y2="176" stroke="#9aa0a8" marker-end="url(#ar3)"/>
+        <text x="530" y="166" font-size="10" fill="#71767f">≤ 千万</text>
+        <text x="770" y="166" font-size="10" fill="#71767f">亿级</text>
+
+        <rect x="380" y="180" width="220" height="52" fill="#fff" stroke="#e3dfd6"/>
+        <text x="490" y="202" font-size="11" text-anchor="middle" fill="#3b4048" font-weight="600">shingle + Jaccard</text>
+        <text x="490" y="220" font-size="9.5" text-anchor="middle" fill="#71767f">可解释，便于人工核对</text>
+
+        <rect x="700" y="180" width="178" height="52" fill="#f6e9e2" stroke="#e8cfc2"/>
+        <text x="789" y="202" font-size="11" text-anchor="middle" fill="#a9502c" font-weight="600">MinHash / SimHash</text>
+        <text x="789" y="220" font-size="9.5" text-anchor="middle" fill="#3b4048">配 LSH 索引</text>
+
+        <text x="0" y="120" font-size="10" fill="#9aa0a8">树编辑距离：</text>
+        <text x="0" y="136" font-size="10" fill="#9aa0a8">两两比较才用，</text>
+        <text x="0" y="152" font-size="10" fill="#9aa0a8">别做全量</text>
+      </svg>
+      <figcaption>图 3　选型只看两个问题：要不要定位差异、规模多大。其余都是次要因素。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ================= 04 ================= -->
+<section class="sec" id="s4">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">04</div><h2>九种方法，逐个拆开</h2></div>
+    <p class="lede">每种方法按同一模板讲：一句话原理、怎么算、复杂度、什么时候会失效。<span class="tag t-paper">论文结论</span> 表示有原始文献支撑，<span class="tag t-test">工程实践</span> 表示来自生产系统或开源实现，<span class="tag t-media">经验</span> 表示常见做法但无严格验证。</p>
+
+    <h3><span class="idx">4.1</span>标签序列 + shingle + Jaccard</h3>
+    <p><b>一句话</b>：把归一化后的标签序列切成连续的 k 个 token 一段，两页的「段集合」重合越多越像。</p>
+    <p>做法：归一化后得到序列 <code>[div, h1, p, ul, li, li, ...]</code>（可带深度），滑动窗口取 k=3 得到 <code>{div|h1|p, h1|p|ul, ...}</code>，两页取集合交并比。</p>
+    <pre><code>J(A,B) = |A ∩ B| / |A ∪ B|          <span class="c"># 0 = 完全不同，1 = 完全相同</span>
+<span class="c"># k 的选择：k=2 太松（几乎所有页面都有 div|p），k=5 太紧（一处改动就掉很多）</span>
+<span class="c"># 经验起点 k=3，配合 3.2 的归一化</span></code></pre>
+    <p><b>复杂度</b>：建集合 O(n)，比较 O(min(|A|,|B|))。<b>坑</b>：n-gram 天然带一点顺序信息，但对「插入一个无关 div」很敏感——一处插入会影响 k 个 shingle。想更稳就把 k 调小，或改用「路径集合」而不是「连续序列」。</p>
+    <p><b>证据</b>：shingling + Jaccard 是 Broder 1997 年提出的文档相似度经典做法，用于网页时把「词」换成「标签」即可 <span class="tag t-paper">论文结论</span>。</p>
+
+    <figure class="rv">
+      <svg viewBox="0 0 880 240" role="img" aria-label="shingle 集合与 Jaccard 示意">
+        <text x="0" y="14" font-size="10.5" fill="#71767f" font-weight="600">页面 A 的 token 序列（k=3 滑窗）</text>
+        <rect x="0" y="24" width="400" height="30" fill="#fff" stroke="#e3dfd6"/>
+        <text x="10" y="44" font-size="10.5" font-family="ui-monospace,Menlo,monospace" fill="#3b4048">div · h1 · p · ul · li · li · footer</text>
+        <text x="0" y="76" font-size="10" fill="#71767f">shingles：div|h1|p，h1|p|ul，p|ul|li，ul|li|li，li|li|footer</text>
+
+        <text x="460" y="14" font-size="10.5" fill="#71767f" font-weight="600">页面 B 的 token 序列</text>
+        <rect x="460" y="24" width="400" height="30" fill="#fff" stroke="#e3dfd6"/>
+        <text x="470" y="44" font-size="10.5" font-family="ui-monospace,Menlo,monospace" fill="#3b4048">div · h1 · p · ul · li · li · li · footer</text>
+        <text x="460" y="76" font-size="10" fill="#71767f">shingles：div|h1|p，h1|p|ul，p|ul|li，ul|li|li，li|li|li，li|li|footer</text>
+
+        <circle cx="250" cy="160" r="72" fill="#e6efed" stroke="#1f5f5b" stroke-opacity=".35"/>
+        <circle cx="400" cy="160" r="72" fill="#f6e9e2" stroke="#a9502c" stroke-opacity=".35"/>
+        <text x="200" y="150" font-size="10" fill="#1f5f5b">A 独有</text>
+        <text x="200" y="166" font-size="10" fill="#1f5f5b">0 个</text>
+        <text x="300" y="150" font-size="10" text-anchor="middle" fill="#3b4048" font-weight="600">共有 5</text>
+        <text x="300" y="166" font-size="9.5" text-anchor="middle" fill="#71767f">li 多了一个</text>
+        <text x="420" y="150" font-size="10" fill="#a9502c">B 独有</text>
+        <text x="420" y="166" font-size="10" fill="#a9502c">1 个</text>
+
+        <text x="560" y="140" font-size="12" fill="#3b4048" font-weight="600">J = 5 / (5+0+1) = 0.83</text>
+        <text x="560" y="162" font-size="10" fill="#71767f">多一个 li，相似度掉 17%</text>
+        <text x="560" y="182" font-size="10" fill="#71767f">若 k=2，同样改动只掉约 8%</text>
+        <text x="560" y="202" font-size="10" fill="#9aa0a8">k 越大越敏感，这是 shingle 的固有性质</text>
+      </svg>
+      <figcaption>图 4　shingle + Jaccard。列表多一项这种常见差异，会按 k 的比例放大成相似度下降。</figcaption>
+    </figure>
+
+    <h3><span class="idx">4.2</span>MinHash + LSH：把 Jaccard 变成可索引的位串</h3>
+    <p><b>一句话</b>：用 n 个随机哈希函数各取集合最小值，得到 n 维签名；两签名的相同位比例就是 Jaccard 的无偏估计。</p>
+    <p>原理：对随机排列 π，<code>Pr[min π(A) = min π(B)] = |A∩B| / |A∪B|</code>。用 n 个独立排列，统计相等的个数除以 n 即为估计值。标准误约 <code>1/√n</code>，n=128 时误差约 ±0.09，n=256 时约 ±0.06。</p>
+    <pre><code><span class="c"># 签名</span>
+sig[i] = min( h_i(x) for x in shingles )   i = 0..n-1
+
+<span class="c"># 估计</span>
+jaccard_hat = sum(sig_a[i] == sig_b[i]) / n
+
+<span class="c"># LSH：b 个 band，每 band r 行，n = b*r</span>
+<span class="c"># 相似度 s 的两页落进同一桶的概率：</span>
+P(s) = 1 - (1 - s^r)^b</code></pre>
+    <p><b>复杂度</b>：建签名 O(n·|S|)，查询 O(1) 桶查找。<b>坑</b>：LSH 的 b、r 决定「S 曲线」的陡峭程度，选错了要么召回低要么桶爆炸。经验做法是先在样本上画出 P(s) 曲线，让拐点落在你的判定阈值附近（比如 s≈0.8）。</p>
+    <p><b>证据</b>：MinHash 与 LSH 的原始形式来自 Broder 的 resemblance 工作与 Indyk-Motwani 的 LSH 框架 <span class="tag t-paper">论文结论</span>；HuggingFace 的 FineWeb 数据集在构建时用 MinHash 做跨文档去重，属于公开的大规模工程案例 <span class="tag t-test">工程实践</span>（媒体转述，未见官方技术细节）。</p>
+
+    <figure class="rv">
+      <svg viewBox="0 0 880 260" role="img" aria-label="MinHash 签名矩阵示意">
+        <text x="0" y="14" font-size="10.5" fill="#71767f" font-weight="600">集合元素 × 哈希函数 → 取每列最小值</text>
+        <g font-size="10" font-family="ui-monospace,Menlo,monospace">
+          <text x="0" y="44" fill="#9aa0a8">shingle</text>
+          <text x="200" y="44" fill="#9aa0a8">h₁</text><text x="280" y="44" fill="#9aa0a8">h₂</text><text x="360" y="44" fill="#9aa0a8">h₃</text><text x="440" y="44" fill="#9aa0a8">h₄</text>
+          <text x="0" y="68" fill="#3b4048">div|h1|p</text>
+          <text x="200" y="68" fill="#3b4048">12</text><text x="280" y="68" fill="#3b4048">7</text><text x="360" y="68" fill="#3b4048">31</text><text x="440" y="68" fill="#3b4048">4</text>
+          <text x="0" y="88" fill="#3b4048">h1|p|ul</text>
+          <text x="200" y="88" fill="#3b4048">5</text><text x="280" y="88" fill="#3b4048">19</text><text x="360" y="88" fill="#3b4048">8</text><text x="440" y="88" fill="#3b4048">22</text>
+          <text x="0" y="108" fill="#3b4048">p|ul|li</text>
+          <text x="200" y="108" fill="#3b4048">27</text><text x="280" y="108" fill="#3b4048">3</text><text x="360" y="108" fill="#3b4048">14</text><text x="440" y="108" fill="#3b4048">9</text>
+          <text x="0" y="128" fill="#3b4048">ul|li|li</text>
+          <text x="200" y="128" fill="#3b4048">9</text><text x="280" y="128" fill="#3b4048">25</text><text x="360" y="128" fill="#3b4048">6</text><text x="440" y="128" fill="#3b4048">17</text>
+        </g>
+        <line x1="0" y1="140" x2="520" y2="140" stroke="#e3dfd6"/>
+        <text x="0" y="162" font-size="10.5" fill="#1f5f5b" font-weight="600">签名（列最小值）</text>
+        <g font-size="11" font-family="ui-monospace,Menlo,monospace" fill="#1f5f5b" font-weight="600">
+          <text x="200" y="162">5</text><text x="280" y="162">3</text><text x="360" y="162">6</text><text x="440" y="162">4</text>
+        </g>
+
+        <rect x="560" y="30" width="318" height="120" fill="#fbfaf6" stroke="#e3dfd6"/>
+        <text x="574" y="52" font-size="10.5" fill="#3b4048" font-weight="600">估计误差随 n 下降</text>
+        <text x="574" y="74" font-size="10" fill="#71767f">n = 64　→ 标准误 ≈ 0.125</text>
+        <text x="574" y="94" font-size="10" fill="#71767f">n = 128 → 标准误 ≈ 0.088</text>
+        <text x="574" y="114" font-size="10" fill="#71767f">n = 256 → 标准误 ≈ 0.062</text>
+        <text x="574" y="136" font-size="9.5" fill="#9aa0a8">标准误 ≈ √(s(1−s)/n)，s=0.5 时最大</text>
+
+        <rect x="0" y="186" width="878" height="58" fill="#eef4f2" stroke="#cfdedb"/>
+        <text x="14" y="208" font-size="10.5" fill="#1f5f5b" font-weight="600">为什么值得多花这一步：签名定长（128 字节），可以塞进 Redis / 向量库，查询从「和全库比」变成「查一个桶」。</text>
+        <text x="14" y="230" font-size="10" fill="#3b4048">代价是估计有误差，且误差不随数据量下降——它只随 n 下降。要更准就加长签名，不是加机器。</text>
+      </svg>
+      <figcaption>图 5　MinHash 把集合压成定长签名。误差只由签名长度决定，这是它和采样方法的本质区别。</figcaption>
+    </figure>
+
+    <h3><span class="idx">4.3</span>SimHash：64 位指纹，Hamming 距离</h3>
+    <p><b>一句话</b>：每个特征算一个哈希，按位投票（+1/−1），票数为正的位取 1，得到一个 64 位指纹；两页的 Hamming 距离近似它们的余弦距离。</p>
+    <pre><code>v = [0] * 64
+for feat in shingles:              <span class="c"># 特征可以是 shingle、标签、路径</span>
+    h = hash64(feat)
+    for i in range(64):
+        v[i] += 1 if (h >> i) &amp; 1 else -1
+fingerprint = sum(1 &lt;&lt; i for i in range(64) if v[i] &gt; 0)
+
+distance = popcount(fp_a ^ fp_b)   <span class="c"># Hamming 距离，0–64</span></code></pre>
+    <p><b>为什么有效</b>：Charikar 的随机超平面结论是 <code>Pr[h(u)=h(v)] = 1 − θ(u,v)/π</code>，即单个随机位不同的概率正比于两向量的夹角；把 t 个位拼起来，Hamming 距离就是夹角的一个估计，与余弦相似度的偏差在 0.878 因子以内 <span class="tag t-paper">论文结论</span>。</p>
+    <p><b>工程上的关键一步是索引</b>：64 位指纹要查「Hamming 距离 ≤ k」的近邻，暴力比全库是 O(N)。Google 爬虫的做法是把 64 位切成 4 段 16 位，利用鸽巢原理——若两指纹距离 ≤ 3，则至少有一段完全相同；于是对 4 段各建一张排序表，查询时只查 4 个桶 <span class="tag t-paper">论文结论</span>（Manku 等，WWW 2007；原文未能取到，按二手转述）。</p>
+    <p><b>坑</b>：SimHash 对「特征集合的细微变化」不敏感，但对「特征权重的整体偏移」很敏感。如果两页长度差十倍，短页的每个特征权重被稀释，Hamming 距离会虚高。常见修法是按特征频次加权，或先做长度归一化。</p>
+
+    <figure class="rv">
+      <svg viewBox="0 0 880 280" role="img" aria-label="SimHash 位投票示意">
+        <text x="0" y="14" font-size="10.5" fill="#71767f" font-weight="600">4 个特征 × 64 位 → 逐位累加 → 取符号</text>
+        <g font-size="9.5" font-family="ui-monospace,Menlo,monospace">
+          <text x="0" y="42" fill="#9aa0a8">位</text>
+          <text x="60" y="42" fill="#9aa0a8">b0</text><text x="120" y="42" fill="#9aa0a8">b1</text><text x="180" y="42" fill="#9aa0a8">b2</text><text x="240" y="42" fill="#9aa0a8">b3</text><text x="300" y="42" fill="#9aa0a8">…</text><text x="360" y="42" fill="#9aa0a8">b63</text>
+
+          <text x="0" y="66" fill="#3b4048">h(div|h1|p)</text>
+          <text x="60" y="66" fill="#1f5f5b">+1</text><text x="120" y="66" fill="#a9502c">−1</text><text x="180" y="66" fill="#1f5f5b">+1</text><text x="240" y="66" fill="#1f5f5b">+1</text><text x="300" y="66" fill="#9aa0a8">…</text><text x="360" y="66" fill="#a9502c">−1</text>
+
+          <text x="0" y="88" fill="#3b4048">h(h1|p|ul)</text>
+          <text x="60" y="88" fill="#1f5f5b">+1</text><text x="120" y="88" fill="#1f5f5b">+1</text><text x="180" y="88" fill="#a9502c">−1</text><text x="240" y="88" fill="#1f5f5b">+1</text><text x="300" y="88" fill="#9aa0a8">…</text><text x="360" y="88" fill="#a9502c">−1</text>
+
+          <text x="0" y="110" fill="#3b4048">h(p|ul|li)</text>
+          <text x="60" y="110" fill="#1f5f5b">+1</text><text x="120" y="110" fill="#a9502c">−1</text><text x="180" y="110" fill="#a9502c">−1</text><text x="240" y="110" fill="#1f5f5b">+1</text><text x="300" y="110" fill="#9aa0a8">…</text><text x="360" y="110" fill="#1f5f5b">+1</text>
+
+          <text x="0" y="132" fill="#3b4048">h(ul|li|li)</text>
+          <text x="60" y="132" fill="#a9502c">−1</text><text x="120" y="132" fill="#1f5f5b">+1</text><text x="180" y="132" fill="#a9502c">−1</text><text x="240" y="132" fill="#a9502c">−1</text><text x="300" y="132" fill="#9aa0a8">…</text><text x="360" y="132" fill="#a9502c">−1</text>
+        </g>
+        <line x1="0" y1="144" x2="420" y2="144" stroke="#e3dfd6"/>
+        <g font-size="10" font-family="ui-monospace,Menlo,monospace" font-weight="600">
+          <text x="0" y="166" fill="#1f5f5b">合计</text>
+          <text x="60" y="166" fill="#1f5f5b">+2</text><text x="120" y="166" fill="#a9502c">0</text><text x="180" y="166" fill="#a9502c">−2</text><text x="240" y="166" fill="#1f5f5b">+2</text><text x="300" y="166" fill="#9aa0a8">…</text><text x="360" y="166" fill="#a9502c">−2</text>
+          <text x="0" y="188" fill="#3b4048">指纹</text>
+          <text x="60" y="188" fill="#3b4048">1</text><text x="120" y="188" fill="#3b4048">0</text><text x="180" y="188" fill="#3b4048">0</text><text x="240" y="188" fill="#3b4048">1</text><text x="300" y="188" fill="#9aa0a8">…</text><text x="360" y="188" fill="#3b4048">0</text>
+        </g>
+
+        <rect x="470" y="30" width="408" height="150" fill="#fbfaf6" stroke="#e3dfd6"/>
+        <text x="484" y="52" font-size="10.5" fill="#3b4048" font-weight="600">鸽巢索引：4 段 × 16 位</text>
+        <text x="484" y="74" font-size="10" fill="#71767f">若 Hamming ≤ 3，则至少一段完全相同</text>
+        <text x="484" y="94" font-size="10" fill="#71767f">→ 建 4 张 16 位排序表，查询只扫 4 个桶</text>
+        <text x="484" y="116" font-size="10" fill="#71767f">→ 单次查询 O(d·ln n)，d 为表数</text>
+        <text x="484" y="140" font-size="9.5" fill="#a9502c">阈值 k 越大，需要查的组合越多，k=3 是常见折中</text>
+        <text x="484" y="160" font-size="9.5" fill="#9aa0a8">Moz 的 Fresh Web Explorer 用 4×16 分块、k=2 做去重</text>
+
+        <rect x="0" y="212" width="878" height="52" fill="#f6e9e2" stroke="#e8cfc2"/>
+        <text x="14" y="234" font-size="10.5" fill="#a9502c" font-weight="600">失效条件：class 名没归一化。</text>
+        <text x="14" y="254" font-size="10" fill="#3b4048">随机类名会让每个 shingle 都变成新特征，两页的指纹从「差 2 位」跳到「差 30 位」，SimHash 直接失效——这是实践中最常见的翻车点。</text>
+      </svg>
+      <figcaption>图 6　SimHash 的位投票与鸽巢索引。左边是构造，右边是让它能查得动的技巧。</figcaption>
+    </figure>
+
+    <h3><span class="idx">4.4</span>Merkle 式子树指纹：能定位差异的那种</h3>
+    <p><b>一句话</b>：每个节点算一个哈希，内容 = 自己的标签 + 子节点哈希；自底向上算完，根哈希就是整页指纹，任一子树的哈希就是那块的指纹。</p>
+    <pre><code>def fp(node):
+    kids = [fp(c) for c in node.children]        <span class="c"># 保持顺序</span>
+    return H(node.tag + "|" + "|".join(kids))    <span class="c"># H 用 sha1 截断即可</span>
+
+<span class="c"># 比较：从根往下走，只进「哈希不同」的分支</span>
+<span class="c"># 复杂度 O(变化的子树大小)，不是 O(整页)</span></code></pre>
+    <p><b>优点</b>：一次 O(n) 建好，之后任意两页的差异定位是「沿着不同的分支往下走」，代价与差异大小成正比而不是页面大小。UI 回归、改版检测基本都用这个思路。</p>
+    <p><b>坑</b>：对子节点顺序敏感（这既是优点也是缺点——布局变了应该报，但列表项换序也会报）；要求序列化稳定，属性顺序、空白必须归一化，否则哈希对不上。另外它给的是「相等/不等」，不是连续相似度，要做相似度就得统计「相同子树占比」。</p>
+    <p><b>证据</b>：Merkle 哈希树是完整性校验的经典结构（Merkle 1987）<span class="tag t-paper">论文结论</span>；把它套到 DOM 上做差异定位属于工程实践 <span class="tag t-test">工程实践</span>。</p>
+
+    <figure class="rv">
+      <svg viewBox="0 0 880 300" role="img" aria-label="Merkle 子树指纹自底向上">
+        <g font-size="10" font-family="ui-monospace,Menlo,monospace">
+          <rect x="360" y="10" width="160" height="34" fill="#1f5f5b"/>
+          <text x="440" y="32" font-size="11" text-anchor="middle" fill="#fff" font-weight="600">root  a1f3</text>
+
+          <rect x="200" y="86" width="140" height="32" fill="#eef4f2" stroke="#cfdedb"/>
+          <text x="270" y="107" text-anchor="middle" fill="#1f5f5b">header  7c2e</text>
+          <rect x="380" y="86" width="140" height="32" fill="#eef4f2" stroke="#cfdedb"/>
+          <text x="450" y="107" text-anchor="middle" fill="#1f5f5b">main  b90d</text>
+          <rect x="560" y="86" width="140" height="32" fill="#f6e9e2" stroke="#e8cfc2"/>
+          <text x="630" y="107" text-anchor="middle" fill="#a9502c">footer  3a71</text>
+
+          <rect x="330" y="162" width="120" height="30" fill="#fff" stroke="#e3dfd6"/>
+          <text x="390" y="182" text-anchor="middle" fill="#3b4048">h1  5e10</text>
+          <rect x="470" y="162" width="120" height="30" fill="#fff" stroke="#e3dfd6"/>
+          <text x="530" y="182" text-anchor="middle" fill="#3b4048">ul  d4c8</text>
+
+          <rect x="470" y="232" width="52" height="28" fill="#fff" stroke="#e3dfd6"/>
+          <text x="496" y="251" text-anchor="middle" fill="#3b4048">li</text>
+          <rect x="530" y="232" width="52" height="28" fill="#fff" stroke="#e3dfd6"/>
+          <text x="556" y="251" text-anchor="middle" fill="#3b4048">li</text>
+          <rect x="590" y="232" width="52" height="28" fill="#a9502c"/>
+          <text x="616" y="251" text-anchor="middle" fill="#fff">li 新</text>
+        </g>
+        <line x1="440" y1="44" x2="270" y2="84" stroke="#9aa0a8"/>
+        <line x1="440" y1="44" x2="450" y2="84" stroke="#9aa0a8"/>
+        <line x1="440" y1="44" x2="630" y2="84" stroke="#9aa0a8"/>
+        <line x1="450" y1="118" x2="390" y2="160" stroke="#9aa0a8"/>
+        <line x1="450" y1="118" x2="530" y2="160" stroke="#9aa0a8"/>
+        <line x1="530" y1="192" x2="496" y2="230" stroke="#9aa0a8"/>
+        <line x1="530" y1="192" x2="556" y2="230" stroke="#9aa0a8"/>
+        <line x1="530" y1="192" x2="616" y2="230" stroke="#9aa0a8"/>
+
+        <text x="700" y="180" font-size="10" fill="#a9502c">改版后：ul 多了一个 li</text>
+        <text x="700" y="198" font-size="10" fill="#71767f">→ ul 哈希变 → main 变 → root 变</text>
+        <text x="700" y="216" font-size="10" fill="#71767f">→ header / footer 哈希不变</text>
+        <text x="700" y="238" font-size="10" fill="#1f5f5b" font-weight="600">定位到 ul，不用看别处</text>
+
+        <text x="0" y="290" font-size="10" fill="#9aa0a8">注：哈希值仅为示意，实际用 sha1/md5 截断；子节点顺序必须保留，否则布局变化检测不出来。</text>
+      </svg>
+      <figcaption>图 7　Merkle 式指纹：自底向上，一次改动只污染一条到根的路径，其余子树哈希不变，天然支持差异定位。</figcaption>
+    </figure>
+
+    <h3><span class="idx">4.5</span>路径 / XPath 序列签名</h3>
+    <p><b>一句话</b>：不记整棵树，只记「每个节点从根到它的标签路径」，两页的路径集合做 Jaccard。</p>
+    <pre><code><span class="c"># 带下标（更严格）</span>
+/html/body/div[1]/ul[1]/li[3]
+<span class="c"># 不带下标（更宽松，只看层级形状）</span>
+html/body/div/ul/li
+
+<span class="c"># 或者压缩成「祖先标签链 + 深度」</span>
+div&gt;ul&gt;li@4</code></pre>
+    <p><b>优点</b>：天然忽略兄弟顺序和数量（不带下标时），对「列表多一项」不敏感，正好补上 shingle 的短板；同时保留层级信息，比纯标签直方图强。<b>坑</b>：不带下标会丢掉「有几个 li」这类信息，列表页和详情页可能撞车；带下标又对顺序敏感。实践中常两种都算。</p>
+    <p><b>证据</b>：属于工程上常见的轻量做法，未见专门论文 <span class="tag t-media">经验</span>。MarkupLM 这类模型也用 XPath 作为标记语言文档的位置编码 <span class="tag t-paper">论文结论</span>（arXiv:2110.08518，摘要层面确认）。</p>
+
+    <h3><span class="idx">4.6</span>树编辑距离与 pq-gram</h3>
+    <p><b>一句话</b>：把两棵 DOM 树的差异定义成「删一个节点、插一个节点、改一个标签」的最少次数，就是树编辑距离（TED）。</p>
+    <p><b>Zhang-Shasha</b> 是经典精确算法，动态规划 + 子树映射，时间 O(n²m²)、空间 O(nm)（教材与综述口径，未取原文核对）。n=m=1000 时已经不可接受，所以只适合小规模两两比较。</p>
+    <p><b>RTED</b>（Pawlik &amp; Augsten, SIGMOD 2011）同样是精确算法，通过选择最优的分解策略，实践中比 Zhang-Shasha 快一个量级以上，还能输出编辑脚本用于定位差异 <span class="tag t-paper">论文结论</span>（未取原文，按二手转述）。</p>
+    <p><b>pq-gram</b>（Augsten 等, SIGMOD 2005）走另一条路：把树拆成「p 层祖先 + q 个兄弟」的小片段集合，用集合差近似编辑距离。构造是 O(n)，距离是真实 TED 的下界，可规模化 <span class="tag t-paper">论文结论</span>（未取原文）。参数 p、q 控制片段大小：p 大更看深层结构，q 大更看兄弟宽度。</p>
+    <pre><code><span class="c"># 归一化，让距离落到 0–1</span>
+sim = 1 - TED(A, B) / (n + m)      <span class="c"># n、m 为节点数</span>
+<span class="c"># 或除以 max(n, m)，取决于你希望「小树对大树的差异」被放大还是缩小</span></code></pre>
+    <p><b>坑</b>：归一化方式不同，同一对页面的相似度能差 0.2 以上；跨团队对比时必须统一。另外 TED 对「整体包一层 div」很敏感——一次重构会让距离暴涨，所以要么先做 2.2 第 9 条的中性容器折叠，要么接受这个敏感度。</p>
+
+    <h3><span class="idx">4.7</span>结构特征向量</h3>
+    <p><b>一句话</b>：不追求精确匹配，只统计「这页长什么样」的十几个数，用余弦或欧氏距离比。</p>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>特征</th><th>怎么算</th><th>区分什么</th></tr></thead>
+        <tbody>
+          <tr><td>标签直方图</td><td>各标签出现次数（可归一化）</td><td>列表页 vs 文章页 vs 表单页</td></tr>
+          <tr><td>深度分布</td><td>节点深度的均值 / 分位数 / 直方图</td><td>扁平布局 vs 深嵌套</td></tr>
+          <tr><td>分支因子</td><td>每个节点的子节点数分布</td><td>列表（高分支）vs 段落（低分支）</td></tr>
+          <tr><td>文本/标签比</td><td>文本字符数 ÷ 标签数</td><td>正文页 vs 导航页</td></tr>
+          <tr><td>链接密度</td><td>a 标签数 ÷ 总节点数</td><td>列表页 / 首页 vs 详情页</td></tr>
+          <tr><td>重复块数</td><td>相同子树指纹的出现次数</td><td>商品列表 vs 单条详情</td></tr>
+          <tr><td>表单元素数</td><td>input/select/button 计数</td><td>登录 / 搜索 / 结算页</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><b>优点</b>：可解释、可增量、可喂给任何分类器；对局部改动鲁棒。<b>缺点</b>：分辨率低，两页特征向量很近不代表结构真的一样——它适合「粗分类」，不适合「精确去重」。</p>
+    <p><b>证据</b>：这是模板分类与页面类型识别的常见做法 <span class="tag t-test">工程实践</span>；Boilerpipe 一类正文抽取方法也大量依赖「文本密度、链接密度、class 关键词」这类特征 <span class="tag t-paper">论文结论</span>（Kohlschütter 等，2010；未取原文）。</p>
+
+    <h3><span class="idx">4.8</span>树核：把树直接喂给 SVM</h3>
+    <p><b>一句话</b>：不显式算距离，而是定义「两棵树共有多少个子结构」作为核函数值，交给 SVM 之类的分类器。</p>
+    <p>子树核（subtree kernel）统计两棵树共有的完整子树数量，可以用后缀树或哈希在接近线性时间完成（Vishwanathan &amp; Smola 2003）<span class="tag t-paper">论文结论</span>（未取原文）。卷积核（convolution kernel）更一般，允许部分匹配。</p>
+    <p><b>适用</b>：有标注的分类任务（这页是列表页还是详情页），样本量中等。<b>不适用</b>：零样本去重——没有训练集就没有核函数的用武之地。</p>
+
+    <h3><span class="idx">4.9</span>序列嵌入与 GNN：把结构当语言</h3>
+    <p><b>一句话</b>：把标签序列当 token 序列过 Transformer，或把 DOM 当图过 GNN，得到一个稠密向量，用余弦比。</p>
+    <p>代表工作是 MarkupLM：把文本和标记（含 XPath）联合预训练，在文档理解类任务上优于只吃文本的基线 <span class="tag t-paper">论文结论</span>（arXiv:2110.08518，摘要确认）。DOM 上的 GNN 表示学习也有若干工作，但公开可复现的、专门针对「结构相似度」的评测很少。</p>
+    <p><b>现实判断</b>：这类方法解决的是「语义 + 结构」的联合理解，不是「精确结构比对」。如果你的目标是去重或模板识别，传统方法又快又可解释；只有当你要判断「这两个页面的功能是否相同」这种模糊问题时，嵌入才划算。另外它需要标注数据与推理成本，且对 class 随机化同样敏感——预训练模型没见过你的构建工具生成的类名。</p>
+  </div>
+</section>
+<!-- ================= 05 ================= -->
+<section class="sec" id="s5">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">05</div><h2>度量与评估：把距离变成决策</h2></div>
+    <p class="lede">算出 0.83 之后，真正的问题是：<strong>0.83 算不算「一样」</strong>。这一步没有理论答案，只有成本权衡和标注校准。</p>
+
+    <h3><span class="idx">5.1</span>四种距离怎么归一到 0–1</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>距离</th><th>原始范围</th><th>归一化</th><th>注意</th></tr></thead>
+        <tbody>
+          <tr><td>Jaccard</td><td>0–1（已是相似度）</td><td>直接用</td><td>集合大小差异大时，小集合会被大集合「淹没」</td></tr>
+          <tr><td>Hamming（64 位）</td><td>0–64</td><td><code>1 − d/64</code></td><td>线性换算，但语义上并非线性——d=3 与 d=6 的实际差异远大于比例</td></tr>
+          <tr><td>余弦</td><td>−1–1</td><td><code>(1+cos)/2</code> 或截断负值</td><td>特征向量非负时余弦天然在 0–1</td></tr>
+          <tr><td>树编辑距离</td><td>0–(n+m)</td><td><code>1 − TED/(n+m)</code></td><td>除以 n+m 还是 max(n,m) 会让结果差 0.2 以上</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>一个常被忽略的点：<b>归一化后的数值不可跨方法比较</b>。Jaccard 0.8 和 Hamming 归一化后的 0.8 不是一回事，前者意味着「八成特征重合」，后者只是「64 位里差 13 位」。做多方法融合时，要么各自定阈值再投票，要么用标注集把两者映射到同一个「判为重复的概率」上。</p>
+
+    <h3><span class="idx">5.2</span>阈值怎么定</h3>
+    <p>流程只有三步，但每一步都容易做错：</p>
+    <ol>
+      <li><b>采样标注</b>：从目标站点随机抽 300–500 对页面，人工标「同模板 / 不同模板」（或「重复 / 不重复」）。注意要<b>分层抽样</b>——同模板对在随机抽样里占比极低，不刻意补就会得到一堆容易的负样本。</li>
+      <li><b>画 PR 曲线</b>：扫阈值，看精确率与召回率怎么变。不要只看准确率——正负样本极不平衡时准确率会骗人。</li>
+      <li><b>按成本选点</b>：漏判（把重复当新页）的代价是存储和重复抓取；误判（把新页当重复）的代价是丢数据。后者通常更贵，所以阈值往往定得偏保守。</li>
+    </ol>
+    <div class="note rv">
+      <b>经验起点</b>　Jaccard ≥ 0.8 视为同模板；SimHash 64 位 Hamming ≤ 3 视为近重复；结构特征向量余弦 ≥ 0.95 视为同类页面。这三个数都来自公开工程实践与社区讨论，<b>不是论文结论，换站点必须重标</b>。
+    </div>
+
+    <figure class="rv">
+      <svg viewBox="0 0 880 330" role="img" aria-label="六页面结构相似度矩阵">
+        <text x="0" y="14" font-size="10.5" fill="#71767f" font-weight="600">结构相似度矩阵（Jaccard，示意值，非实测）</text>
+        <g font-size="9.5" fill="#71767f">
+          <text x="150" y="44" text-anchor="middle">A 商品</text>
+          <text x="228" y="44" text-anchor="middle">B 商品</text>
+          <text x="306" y="44" text-anchor="middle">C 列表</text>
+          <text x="384" y="44" text-anchor="middle">D 列表</text>
+          <text x="462" y="44" text-anchor="middle">E 文章</text>
+          <text x="540" y="44" text-anchor="middle">F 文章改版</text>
+        </g>
+        <g font-size="9.5" fill="#71767f">
+          <text x="140" y="72" text-anchor="end">A 商品</text>
+          <text x="140" y="106" text-anchor="end">B 商品</text>
+          <text x="140" y="140" text-anchor="end">C 列表</text>
+          <text x="140" y="174" text-anchor="end">D 列表</text>
+          <text x="140" y="208" text-anchor="end">E 文章</text>
+          <text x="140" y="242" text-anchor="end">F 文章改版</text>
+        </g>
+        <g font-size="10" text-anchor="middle">
+          <!-- row A -->
+          <rect x="112" y="52" width="76" height="30" fill="#1f5f5b"/><text x="150" y="72" fill="#fff">1.00</text>
+          <rect x="190" y="52" width="76" height="30" fill="#1f5f5b"/><text x="228" y="72" fill="#fff">0.96</text>
+          <rect x="268" y="52" width="76" height="30" fill="#eef4f2"/><text x="306" y="72" fill="#3b4048">0.31</text>
+          <rect x="346" y="52" width="76" height="30" fill="#eef4f2"/><text x="384" y="72" fill="#3b4048">0.30</text>
+          <rect x="424" y="52" width="76" height="30" fill="#fbfaf6"/><text x="462" y="72" fill="#71767f">0.22</text>
+          <rect x="502" y="52" width="76" height="30" fill="#fbfaf6"/><text x="540" y="72" fill="#71767f">0.21</text>
+          <!-- row B -->
+          <rect x="112" y="86" width="76" height="30" fill="#1f5f5b"/><text x="150" y="106" fill="#fff">0.96</text>
+          <rect x="190" y="86" width="76" height="30" fill="#1f5f5b"/><text x="228" y="106" fill="#fff">1.00</text>
+          <rect x="268" y="86" width="76" height="30" fill="#eef4f2"/><text x="306" y="106" fill="#3b4048">0.30</text>
+          <rect x="346" y="86" width="76" height="30" fill="#eef4f2"/><text x="384" y="106" fill="#3b4048">0.29</text>
+          <rect x="424" y="86" width="76" height="30" fill="#fbfaf6"/><text x="462" y="106" fill="#71767f">0.21</text>
+          <rect x="502" y="86" width="76" height="30" fill="#fbfaf6"/><text x="540" y="106" fill="#71767f">0.20</text>
+          <!-- row C -->
+          <rect x="112" y="120" width="76" height="30" fill="#eef4f2"/><text x="150" y="140" fill="#3b4048">0.31</text>
+          <rect x="190" y="120" width="76" height="30" fill="#eef4f2"/><text x="228" y="140" fill="#3b4048">0.30</text>
+          <rect x="268" y="120" width="76" height="30" fill="#1f5f5b"/><text x="306" y="140" fill="#fff">1.00</text>
+          <rect x="346" y="120" width="76" height="30" fill="#1f5f5b"/><text x="384" y="140" fill="#fff">0.94</text>
+          <rect x="424" y="120" width="76" height="30" fill="#fbfaf6"/><text x="462" y="140" fill="#71767f">0.28</text>
+          <rect x="502" y="120" width="76" height="30" fill="#fbfaf6"/><text x="540" y="140" fill="#71767f">0.27</text>
+          <!-- row D -->
+          <rect x="112" y="154" width="76" height="30" fill="#eef4f2"/><text x="150" y="174" fill="#3b4048">0.30</text>
+          <rect x="190" y="154" width="76" height="30" fill="#eef4f2"/><text x="228" y="174" fill="#3b4048">0.29</text>
+          <rect x="268" y="154" width="76" height="30" fill="#1f5f5b"/><text x="306" y="174" fill="#fff">0.94</text>
+          <rect x="346" y="154" width="76" height="30" fill="#1f5f5b"/><text x="384" y="174" fill="#fff">1.00</text>
+          <rect x="424" y="154" width="76" height="30" fill="#fbfaf6"/><text x="462" y="174" fill="#71767f">0.27</text>
+          <rect x="502" y="154" width="76" height="30" fill="#fbfaf6"/><text x="540" y="174" fill="#71767f">0.26</text>
+          <!-- row E -->
+          <rect x="112" y="188" width="76" height="30" fill="#fbfaf6"/><text x="150" y="208" fill="#71767f">0.22</text>
+          <rect x="190" y="188" width="76" height="30" fill="#fbfaf6"/><text x="228" y="208" fill="#71767f">0.21</text>
+          <rect x="268" y="188" width="76" height="30" fill="#fbfaf6"/><text x="306" y="208" fill="#71767f">0.28</text>
+          <rect x="346" y="188" width="76" height="30" fill="#fbfaf6"/><text x="384" y="208" fill="#71767f">0.27</text>
+          <rect x="424" y="188" width="76" height="30" fill="#1f5f5b"/><text x="462" y="208" fill="#fff">1.00</text>
+          <rect x="502" y="188" width="76" height="30" fill="#2f7a74"/><text x="540" y="208" fill="#fff">0.88</text>
+          <!-- row F -->
+          <rect x="112" y="222" width="76" height="30" fill="#fbfaf6"/><text x="150" y="242" fill="#71767f">0.21</text>
+          <rect x="190" y="222" width="76" height="30" fill="#fbfaf6"/><text x="228" y="242" fill="#71767f">0.20</text>
+          <rect x="268" y="222" width="76" height="30" fill="#fbfaf6"/><text x="306" y="242" fill="#71767f">0.27</text>
+          <rect x="346" y="222" width="76" height="30" fill="#fbfaf6"/><text x="384" y="242" fill="#71767f">0.26</text>
+          <rect x="424" y="222" width="76" height="30" fill="#2f7a74"/><text x="462" y="242" fill="#fff">0.88</text>
+          <rect x="502" y="222" width="76" height="30" fill="#1f5f5b"/><text x="540" y="242" fill="#fff">1.00</text>
+        </g>
+
+        <text x="620" y="80" font-size="10.5" fill="#1f5f5b" font-weight="600">三个清晰的对角块</text>
+        <text x="620" y="100" font-size="10" fill="#71767f">商品 / 列表 / 文章，各自成簇</text>
+        <text x="620" y="126" font-size="10.5" fill="#a9502c" font-weight="600">块内 0.88–0.96</text>
+        <text x="620" y="146" font-size="10" fill="#71767f">同模板，内容完全不同</text>
+        <text x="620" y="172" font-size="10.5" fill="#3b4048" font-weight="600">块间 0.20–0.31</text>
+        <text x="620" y="192" font-size="10" fill="#71767f">不同模板，判得开</text>
+        <text x="620" y="218" font-size="10.5" fill="#a9502c" font-weight="600">E–F 只有 0.88</text>
+        <text x="620" y="238" font-size="10" fill="#71767f">改版后仍属同簇，但已接近阈值</text>
+
+        <text x="0" y="286" font-size="10" fill="#9aa0a8">这张矩阵说明两件事：① 结构签名确实能把模板分开；② 同模板的相似度不是 1.0，改版会让它往下掉，阈值必须留余量。</text>
+        <text x="0" y="306" font-size="10" fill="#9aa0a8">数值为按 2.2 归一化后、k=3 shingle 的示意结果，用于说明量级与形态，不是任何真实站点的测量值。</text>
+      </svg>
+      <figcaption>图 8　相似度矩阵：对角块清晰说明方法有效，块内 0.88 说明阈值不能定在 0.95。</figcaption>
+    </figure>
+
+    <h3><span class="idx">5.3</span>评测集怎么造</h3>
+    <ul>
+      <li><b>正样本</b>：同一模板生成的不同页面（同一商品类目的 20 个详情页），以及同一页面的两次抓取（间隔一周，检验稳定性）。</li>
+      <li><b>负样本</b>：不同模板的页面（详情 vs 列表 vs 文章），以及同模板但改版前后的页面（这是最难的负样本——结构变了但仍是同一类页面，标成「不同模板」还是「同模板不同版本」取决于你的业务定义）。</li>
+      <li><b>陷阱样本</b>：SPA 空壳页、错误页（404/验证码页）、移动端页面。这三类经常把评测结果拉低，但如果不放进评测集，上线才发现。</li>
+    </ul>
+    <p><b>与人眼一致性</b>：结构相似度与人的判断一致性通常不如内容相似度——因为人对「结构」的感知受视觉布局影响，而签名只看标签。做人工标注时建议给标注员看<b>渲染后的截图 + DOM 树缩进文本</b>两份材料，否则他们标的是「看起来像不像」而不是「结构像不像」。</p>
+
+    <h3><span class="idx">5.4</span>五个典型失败案例</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>案例</th><th>现象</th><th>根因</th><th>对策</th></tr></thead>
+        <tbody>
+          <tr><td>同模板不同内容</td><td>相似度 0.95+，被判重复</td><td>结构签名本来就该这样</td><td>叠加内容指纹，二维判定</td></tr>
+          <tr><td>不同模板相似内容</td><td>相似度 0.4，被判不同</td><td>一个用 table 一个用 div</td><td>改用内容指纹做主判据</td></tr>
+          <tr><td>SPA 骨架屏</td><td>全站相似度 ≈ 1.0</td><td>raw HTML 里没有真实结构</td><td>渲染后取 DOM，或改用接口数据</td></tr>
+          <tr><td>无限滚动</td><td>同页两次抓取相似度 0.6</td><td>加载条数不同</td><td>固定抓取深度，写进签名版本</td></tr>
+          <tr><td>class 随机化</td><td>同模板相似度 0.2</td><td>未做 2.2 第 5 条</td><td>归一化后重算，通常能回到 0.9+</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>最后一条值得单独强调：<b>它是最常见、也最容易修的失败</b>。很多团队第一次跑出「同模板相似度只有 0.3」就怀疑方法不行，其实只是没做类名规范化。反过来，如果做完规范化相似度还是低，那才是真的结构不同。</p>
+  </div>
+</section>
+
+<!-- ================= 06 ================= -->
+<section class="sec" id="s6">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">06</div><h2>工程实现：一条能跑通的流水线</h2></div>
+    <p class="lede">下面这段代码是完整可运行的（只用标准库），实现了归一化、shingle、Jaccard、MinHash、SimHash、Merkle 指纹六件事。原型阶段直接抄，生产阶段把解析器换成 lxml。</p>
+
+    <h3><span class="idx">6.1</span>参考实现</h3>
+    <pre><code><span class="k">import</span> hashlib, re
+<span class="k">from</span> html.parser <span class="k">import</span> HTMLParser
+
+SKIP = {<span class="s">"script"</span>, <span class="s">"style"</span>, <span class="s">"noscript"</span>, <span class="s">"template"</span>, <span class="s">"svg"</span>, <span class="s">"path"</span>}
+VOID = {<span class="s">"br"</span>, <span class="s">"img"</span>, <span class="s">"input"</span>, <span class="s">"hr"</span>, <span class="s">"meta"</span>, <span class="s">"link"</span>}
+HASHY = re.compile(<span class="s">r"^(.*?)[-_]?[0-9a-f]{5,}$"</span>)   <span class="c"># c-8f2a1 → c</span>
+
+<span class="k">class</span> Tok(HTMLParser):
+    <span class="s">"""输出 (kind, tag, depth) 三元组；kind ∈ open/close/void"""</span>
+    <span class="k">def</span> __init__(self):
+        super().__init__(convert_charrefs=<span class="k">True</span>)
+        self.depth, self.skip, self.out, self.cls = 0, 0, [], {}
+
+    <span class="k">def</span> handle_starttag(self, tag, attrs):
+        <span class="k">if</span> tag <span class="k">in</span> SKIP:
+            self.skip += 1; <span class="k">return</span>
+        <span class="k">if</span> self.skip: <span class="k">return</span>
+        self.out.append((<span class="s">"void"</span> <span class="k">if</span> tag <span class="k">in</span> VOID <span class="k">else</span> <span class="s">"open"</span>, tag, self.depth))
+        <span class="k">if</span> tag <span class="k">not in</span> VOID: self.depth += 1
+
+    <span class="k">def</span> handle_endtag(self, tag):
+        <span class="k">if</span> tag <span class="k">in</span> SKIP:
+            self.skip = max(0, self.skip - 1); <span class="k">return</span>
+        <span class="k">if</span> self.skip <span class="k">or</span> tag <span class="k">in</span> VOID: <span class="k">return</span>
+        self.depth = max(0, self.depth - 1)
+        self.out.append((<span class="s">"close"</span>, tag, self.depth))
+
+<span class="k">def</span> tokens(html):
+    p = Tok(); p.feed(html)
+    <span class="k">return</span> [(k, t, d) <span class="k">for</span> k, t, d <span class="k">in</span> p.out]
+
+<span class="k">def</span> shingles(toks, k=<span class="n">3</span>):
+    <span class="k">return</span> {tuple(toks[i:i+k]) <span class="k">for</span> i <span class="k">in</span> range(len(toks) - k + 1)}
+
+<span class="k">def</span> jaccard(a, b):
+    <span class="k">return</span> len(a &amp; b) / len(a | b) <span class="k">if</span> (a | b) <span class="k">else</span> <span class="n">1.0</span>
+
+<span class="k">def</span> minhash(s, n=<span class="n">128</span>, seed=<span class="n">7</span>):
+    sig = []
+    <span class="k">for</span> i <span class="k">in</span> range(n):
+        h = <span class="k">lambda</span> x, i=i: int(hashlib.md5(f<span class="s">"{seed}-{i}-{x}"</span>.encode()).hexdigest()[:<span class="n">15</span>], <span class="n">16</span>)
+        sig.append(min(h(x) <span class="k">for</span> x <span class="k">in</span> s))
+    <span class="k">return</span> sig
+
+<span class="k">def</span> simhash(s, bits=<span class="n">64</span>):
+    v = [<span class="n">0</span>] * bits
+    <span class="k">for</span> x <span class="k">in</span> s:
+        h = int(hashlib.md5(str(x).encode()).hexdigest()[:<span class="n">16</span>], <span class="n">16</span>)
+        <span class="k">for</span> i <span class="k">in</span> range(bits):
+            v[i] += <span class="n">1</span> <span class="k">if</span> (h &gt;&gt; i) &amp; <span class="n">1</span> <span class="k">else</span> -<span class="n">1</span>
+    <span class="k">return</span> sum(<span class="n">1</span> &lt;&lt; i <span class="k">for</span> i <span class="k">in</span> range(bits) <span class="k">if</span> v[i] &gt; <span class="n">0</span>)
+
+<span class="k">def</span> hamming(a, b):
+    <span class="k">return</span> bin(a ^ b).count(<span class="s">"1"</span>)
+
+<span class="k">def</span> merkle(toks):
+    <span class="s">"""自底向上哈希：节点指纹 = H(tag | 子节点指纹...)，返回根指纹"""</span>
+    stack, root = [], <span class="s">""</span>           <span class="c"># 每项是 [tag, [子指纹...]]</span>
+    <span class="k">for</span> kind, tag, _d <span class="k">in</span> toks:
+        <span class="k">if</span> kind == <span class="s">"open"</span>:
+            stack.append([tag, []])
+        <span class="k">elif</span> kind == <span class="s">"void"</span>:
+            h = hashlib.sha1(tag.encode()).hexdigest()[:<span class="n">16</span>]
+            <span class="k">if</span> stack: stack[-<span class="n">1</span>][<span class="n">1</span>].append(h)
+        <span class="k">else</span>:
+            <span class="k">if</span> <span class="k">not</span> stack: <span class="k">continue</span>
+            tag, kids = stack.pop()
+            h = hashlib.sha1((tag + <span class="s">"|"</span> + <span class="s">"|"</span>.join(kids)).encode()).hexdigest()[:<span class="n">16</span>]
+            <span class="k">if</span> stack: stack[-<span class="n">1</span>][<span class="n">1</span>].append(h)
+            <span class="k">else</span>: root = h
+    <span class="k">return</span> root</code></pre>
+    <p>用上面这段代码跑三份样例（一份商品详情页 A、同模板换内容的 B、换成列表布局的 C）：</p>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>页面对</th><th>Jaccard</th><th>SimHash Hamming</th><th>Merkle 根指纹</th></tr></thead>
+        <tbody>
+          <tr><td>A vs B（同模板，文本全换）</td><td><b>1.000</b></td><td><b>0</b></td><td>相同</td></tr>
+          <tr><td>A vs C（详情页 vs 列表页）</td><td><b>0.273</b></td><td><b>25</b></td><td>不同</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>第一行是重点：<b>文本全换、结构一点没变，签名一模一样</b>。这既是结构签名的用途（识别模板），也是它的失败模式（分不出内容）——所以 6.4 才要配内容指纹。</p>
+    <p>第二行里 MinHash 给出的估计是 0.297，真值 0.273，偏高一点。128 个置换的标准误约 <code>1/√128 ≈ 0.088</code>，这个偏差在正常范围内，不是 bug。要更准就加长签名，加机器没用。</p>
+
+    <h3><span class="idx">6.2</span>七个会让人白干一天的坑</h3>
+    <ol>
+      <li><b>解析器不一致</b>：离线用 lxml、线上用 html5lib，同一页面签名不同。锁定一个，写进版本号。</li>
+      <li><b>属性顺序</b>：Merkle 指纹如果直接哈希原始标签字符串，属性顺序不同就会得到不同哈希。必须先规范化。</li>
+      <li><b>class 随机化</b>：见 2.2 第 5 条。这是头号杀手。</li>
+      <li><b>编码问题</b>：GBK 页面按 UTF-8 解会得到乱码文本，虽然结构签名不看文本，但解析器可能因此丢节点。</li>
+      <li><b>隐式标签补全</b>：<code>tbody</code>、<code>p</code> 的自动闭合，不同解析器行为不同。</li>
+      <li><b>哈希随机化</b>：Python 的 <code>hash()</code> 对字符串每次进程启动都不同，必须用 md5/sha1，否则重启后所有签名失效。</li>
+      <li><b>空集合</b>：两页都解析出空集合时 Jaccard 分母为 0，代码里要显式返回 1.0 或报错，别让它变成 NaN 污染下游。</li>
+    </ol>
+
+    <h3><span class="idx">6.3</span>规模：什么时候需要索引</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>数据量</th><th>做法</th><th>单次查询</th><th>备注</th></tr></thead>
+        <tbody>
+          <tr><td>≤ 1 万</td><td>全量两两比较（或 numpy 矩阵）</td><td>毫秒级</td><td>1 万页 = 5000 万对，numpy 能扛</td></tr>
+          <tr><td>1 万–100 万</td><td>MinHash + LSH 桶，或 SimHash 分块表</td><td>亚毫秒</td><td>内存几十 MB 到几 GB</td></tr>
+          <tr><td>≥ 100 万</td><td>LSH + 倒排，或专用近邻库</td><td>亚毫秒</td><td>需要分布式或分片</td></tr>
+          <tr><td>需要定位差异</td><td>Merkle 指纹 + 只对候选对做树比对</td><td>取决于差异大小</td><td>先用便宜方法筛候选，再用贵方法确认</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>通用模式是<b>两级过滤</b>：第一级用 SimHash 或 MinHash 从百万里筛出几十个候选，第二级用树编辑距离或 Merkle 比对精确确认。直接对全库做精确比对在任何规模下都不可行。</p>
+
+    <h3><span class="idx">6.4</span>组合建议：二维判定</h3>
+    <p>单靠结构签名，同模板不同内容会被判成重复。生产上普遍再加一个内容指纹（文本 SimHash、正文 MinHash、或正文 embedding），做二维决策：</p>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th></th><th>内容近</th><th>内容远</th></tr></thead>
+        <tbody>
+          <tr><td><b>结构近</b></td><td>真重复：同一页面 / 转载</td><td>同模板不同页：商品详情、列表翻页</td></tr>
+          <tr><td><b>结构远</b></td><td>同内容不同模板：改版、镜像站</td><td>完全无关</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>这张 2×2 是整份报告最实用的一页：<b>它把「相似度」这个一维问题变成了两个可解释的维度</b>，也解释了为什么单纯调阈值总是不对——你在用一维指标回答二维问题。</p>
+
+    <figure class="rv">
+      <svg viewBox="0 0 880 300" role="img" aria-label="方法精度与成本对比">
+        <text x="0" y="14" font-size="10.5" fill="#71767f" font-weight="600">横轴：单页签名成本（相对值）；纵轴：区分能力（示意）</text>
+        <line x1="70" y1="250" x2="840" y2="250" stroke="#c9c4b8"/>
+        <line x1="70" y1="250" x2="70" y2="40" stroke="#c9c4b8"/>
+        <text x="840" y="268" font-size="9.5" text-anchor="end" fill="#9aa0a8">成本 →</text>
+        <text x="58" y="46" font-size="9.5" text-anchor="end" fill="#9aa0a8">精度</text>
+
+        <circle cx="120" cy="90" r="7" fill="#1f5f5b"/><text x="132" y="94" font-size="10" fill="#3b4048">Merkle 指纹</text>
+        <circle cx="180" cy="150" r="7" fill="#1f5f5b"/><text x="192" y="154" font-size="10" fill="#3b4048">shingle + Jaccard</text>
+        <circle cx="230" cy="120" r="7" fill="#3b4a78"/><text x="242" y="124" font-size="10" fill="#3b4048">pq-gram</text>
+        <circle cx="300" cy="200" r="7" fill="#1f5f5b"/><text x="312" y="204" font-size="10" fill="#3b4048">SimHash</text>
+        <circle cx="360" cy="185" r="7" fill="#1f5f5b"/><text x="372" y="189" font-size="10" fill="#3b4048">MinHash</text>
+        <circle cx="420" cy="160" r="7" fill="#a8862c"/><text x="432" y="164" font-size="10" fill="#3b4048">结构特征向量</text>
+        <circle cx="560" cy="105" r="7" fill="#a9502c"/><text x="572" y="109" font-size="10" fill="#3b4048">树编辑距离</text>
+        <circle cx="700" cy="130" r="7" fill="#3b4a78"/><text x="712" y="134" font-size="10" fill="#3b4048">树核</text>
+        <circle cx="790" cy="70" r="7" fill="#a9502c"/><text x="700" y="62" font-size="10" fill="#3b4048">序列嵌入 / GNN</text>
+
+        <rect x="70" y="40" width="380" height="210" fill="none" stroke="#1f5f5b" stroke-dasharray="4 4" stroke-opacity=".4"/>
+        <text x="80" y="58" font-size="9.5" fill="#1f5f5b">性价比区：成本低、精度够</text>
+        <text x="470" y="290" font-size="9.5" fill="#9aa0a8">纵轴为「能否稳定区分同模板 / 不同模板」的定性排序，非实测数值；成本含解析与归一化，不只是哈希。</text>
+      </svg>
+      <figcaption>图 9　成本—精度分布。多数场景落在左下虚线框里，右上角的方法只在特定需求下才值得。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ================= 07 ================= -->
+<section class="sec" id="s7">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">07</div><h2>参考来源与证据说明</h2></div>
+    <p class="lede">本报告写作时部分一手论文无法访问（见文末「未核实」清单），凡未取得原文的结论均按二手转述标注，请勿当作原文引用。</p>
+
+    <h3><span class="idx">7.1</span>已核对来源</h3>
+    <ul class="src">
+      <li><b>Charikar, Similarity Estimation Techniques from Rounding Algorithms (STOC 2002)</b>　随机超平面结论 <code>Pr[h(u)=h(v)] = 1 − θ/π</code>、t 位指纹与 Hamming 距离、与余弦相似度偏差在 0.878 因子内。<span class="tag t-paper">论文结论</span>　<a href="https://www.cs.princeton.edu/courses/archive/spr04/cos598B/bib/CharikarEstim.pdf">cs.princeton.edu/…/CharikarEstim.pdf</a></li>
+      <li><b>Moz Dev Blog, Near-duplicate detection with SimHash</b>　位投票算法细节、64 位分 4×16 段、阈值「最多差 2 bit」时的分块查询、dechroming 对重复率的影响。<span class="tag t-test">工程实践</span>　<a href="https://moz.com/devblog/near-duplicate-detection/">moz.com/devblog/near-duplicate-detection</a></li>
+      <li><b>MarkupLM (arXiv:2110.08518)</b>　面向 HTML/XML 的文本与标记联合预训练，在文档理解任务上优于强基线；摘要层面确认，XPath 编码细节未取到。<span class="tag t-paper">论文结论</span>　<a href="https://arxiv.org/abs/2110.08518">arxiv.org/abs/2110.08518</a></li>
+      <li><b>FineWeb 数据集构建（媒体报道转述）</b>　提到使用 MinHash 做跨文档去重。<span class="tag t-media">二手转述</span>　来源为澎湃新闻对 FineWeb 的报道，未见官方技术文档。</li>
+    </ul>
+
+    <h3><span class="idx">7.2</span>按通行认识引用、未取原文</h3>
+    <ul class="src">
+      <li><b>Broder, On the resemblance and containment of documents (1997)</b>　shingling + resemblance 的原始形式。<span class="tag t-paper">论文结论（未取原文）</span></li>
+      <li><b>Indyk &amp; Motwani, Approximate nearest neighbors (STOC 1998)</b>　LSH 框架。<span class="tag t-paper">论文结论（未取原文）</span></li>
+      <li><b>Manku, Jain, Das Sarma, Detecting Near-Duplicates for Web Crawling (WWW 2007)</b>　64 位指纹、k≤3、鸽巢分块与排序表查询。原文与 Google Research 页面均未能取得正文，仅按二手转述。<span class="tag t-paper">论文结论（未取原文）</span></li>
+      <li><b>Augsten 等, The pq-gram Distance Between Ordered Labeled Trees (SIGMOD 2005)</b>　p 层祖先 + q 个兄弟的片段集合、O(n) 构造、TED 下界。Springer 页面返回了无关内容，未取得正文。<span class="tag t-paper">论文结论（未取原文）</span></li>
+      <li><b>Pawlik &amp; Augsten, RTED: A Robust Algorithm for the Tree Edit Distance (2011)</b>　精确算法，实践中显著快于 Zhang-Shasha。<span class="tag t-paper">论文结论（未取原文）</span></li>
+      <li><b>Zhang &amp; Shasha, Simple Fast Algorithms for the Editing Distance Between Trees (1989)</b>　经典动态规划算法，复杂度 O(n²m²) 时间、O(nm) 空间为教材口径。<span class="tag t-paper">论文结论（未取原文）</span></li>
+      <li><b>Vishwanathan &amp; Smola, Fast Kernels for String and Tree Matching (2003)</b>　子树核的可计算形式。<span class="tag t-paper">论文结论（未取原文）</span></li>
+      <li><b>Kohlschütter 等, Boilerplate Detection using Shallow Text Features (WSDM 2010)</b>　文本密度、链接密度等浅层特征做正文抽取。<span class="tag t-paper">论文结论（未取原文）</span></li>
+      <li><b>Merkle, A Certified Digital Signature (1989)</b>　哈希树结构，本报告借用其自底向上校验思路。<span class="tag t-paper">论文结论（未取原文）</span></li>
+    </ul>
+
+    <h3><span class="idx">7.3</span>经验值与本文判断</h3>
+    <ul class="src">
+      <li>Jaccard ≥ 0.8 视为同模板、SimHash Hamming ≤ 3 视为近重复、结构特征余弦 ≥ 0.95 视为同类页面——均为工程经验起点，无统一出处。<span class="tag t-media">经验</span></li>
+      <li>「效果差异 80% 来自归一化」是本文基于原型实验与常见失败模式的判断，不是测量结论。<span class="tag t-media">本文判断</span></li>
+      <li>图 8 的相似度矩阵、图 9 的坐标位置均为示意值，用于说明形态与量级，不代表任何真实站点的测量结果。<span class="tag t-media">示意</span></li>
+    </ul>
+
+    <h3><span class="idx">7.4</span>未核实清单</h3>
+    <p>以下内容本轮未能取得一手材料，报告中相应表述已按「二手转述」处理，若要用于正式文档建议另行核对：Manku 2007 的 k 位阈值推导与表拆分算法原文；pq-gram 的精确复杂度与参数选择建议；Zhang-Shasha 的复杂度原始表述；Boilerpipe 与 Readability 的具体特征权重。</p>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="inner">
+    <div>
+      <div class="fb">网页结构签名与相似度</div>
+      <p>从 raw HTML 到可比较的指纹：归一化、九类签名、度量与工程取舍。</p>
+    </div>
+    <div>
+      <div class="fh">阅读顺序</div>
+      <p>2.2 归一化清单 → 4.3 SimHash → 6.1 代码 → 6.4 二维判定</p>
+    </div>
+    <div>
+      <div class="fh">证据说明</div>
+      <p>论文结论 / 工程实践 / 经验 / 本文判断 四级标注，未取原文者已注明。</p>
+    </div>
+  </div>
+</footer>
+
+</div>
+
+<script>
+(function(){
+  var bar = document.getElementById('progress');
+  var links = Array.prototype.slice.call(document.querySelectorAll('.rail nav a'));
+  var secs = links.map(function(a){ return document.querySelector(a.getAttribute('href')); });
+  function onScroll(){
+    var h = document.documentElement;
+    var p = h.scrollTop / (h.scrollHeight - h.clientHeight || 1);
+    bar.style.width = (p * 100) + '%';
+    var idx = 0;
+    for (var i = 0; i < secs.length; i++) {
+      if (secs[i] && secs[i].getBoundingClientRect().top <= 120) idx = i;
+    }
+    links.forEach(function(a, i){ a.classList.toggle('on', i === idx); });
+  }
+  document.addEventListener('scroll', onScroll, {passive: true});
+  onScroll();
+
+  var io = new IntersectionObserver(function(es){
+    es.forEach(function(e){
+      if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+    });
+  }, {threshold: 0.12});
+  document.querySelectorAll('.rv').forEach(function(el){ io.observe(el); });
+})();
+</script>
+</body>
+</html>

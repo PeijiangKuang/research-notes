@@ -8,6 +8,22 @@ window.SITE_DATA = {
   },
   "reports": [
     {
+      "id": "html-structure-signature",
+      "title": "网页结构签名与相似度",
+      "subtitle": "从 raw HTML 到可比较的指纹",
+      "summary": "给定一个网页的原始 HTML，怎么算出一串能代表「结构」的签名，再用它衡量两个页面像不像：先讲清结构相似与内容相似的区别与六个典型场景，再拆预处理与归一化（class 随机化、SPA、动态属性），然后逐个讲 shingling+Jaccard、MinHash/LSH、SimHash、Merkle 子树指纹、路径序列、树编辑距离与 pq-gram、结构特征向量、树核、DOM 表示学习九类方法的原理、复杂度与失效条件，最后给出可运行实现、阈值定法与五个常见翻车案例。",
+      "date": "2026-12-01",
+      "tags": [
+        "网页结构",
+        "相似度",
+        "去重",
+        "签名算法"
+      ],
+      "file": "reports/html-structure-signature.html",
+      "badge": "可视化",
+      "featured": true
+    },
+    {
       "id": "jev-decision-models",
       "title": "Jev 类决策模型技术调研",
       "subtitle": "从接口契约到训练流水线",
