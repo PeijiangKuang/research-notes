@@ -179,13 +179,17 @@ tbody tr:hover{background:#fbfaf6}
 
 /* code block */
 pre{
-  background:#1c1f24;color:#dfe3e8;padding:18px 20px;overflow-x:auto;margin:18px 0;
+  background:#f7f5ef;color:var(--ink-2);padding:16px 18px 16px 20px;overflow-x:auto;margin:18px 0;
   font-family:var(--mono);font-size:12px;line-height:1.8;border-radius:2px;
+  border:1px solid var(--line);border-left:2px solid #cfd9d6;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.7);
 }
-pre .k{color:#8fb8b2}
-pre .s{color:#d9b48a}
-pre .c{color:#6d7681}
-pre .n{color:#c3a6d8}
+pre code{background:none;padding:0;border-radius:0;color:inherit;font-size:inherit}
+pre .k{color:#1f5f5b;font-weight:600}
+pre .s{color:#8a4526}
+pre .c{color:#6d737c;font-style:italic}
+pre .n{color:#6b4f7a}
+pre::selection,pre *::selection{background:#dfeae7}
 
 /* bars */
 .bars{margin:20px 0}

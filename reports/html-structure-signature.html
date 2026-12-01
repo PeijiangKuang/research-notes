@@ -179,13 +179,17 @@ tbody tr:hover{background:#fbfaf6}
 
 /* code block */
 pre{
-  background:#1c1f24;color:#dfe3e8;padding:18px 20px;overflow-x:auto;margin:18px 0;
+  background:#f7f5ef;color:var(--ink-2);padding:16px 18px 16px 20px;overflow-x:auto;margin:18px 0;
   font-family:var(--mono);font-size:12px;line-height:1.8;border-radius:2px;
+  border:1px solid var(--line);border-left:2px solid #cfd9d6;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.7);
 }
-pre .k{color:#8fb8b2}
-pre .s{color:#d9b48a}
-pre .c{color:#6d7681}
-pre .n{color:#c3a6d8}
+pre code{background:none;padding:0;border-radius:0;color:inherit;font-size:inherit}
+pre .k{color:#1f5f5b;font-weight:600}
+pre .s{color:#8a4526}
+pre .c{color:#6d737c;font-style:italic}
+pre .n{color:#6b4f7a}
+pre::selection,pre *::selection{background:#dfeae7}
 
 /* bars */
 .bars{margin:20px 0}
@@ -659,6 +663,55 @@ jaccard_hat = sum(sig_a[i] == sig_b[i]) / n
 <span class="c"># LSH：b 个 band，每 band r 行，n = b*r</span>
 <span class="c"># 相似度 s 的两页落进同一桶的概率：</span>
 P(s) = 1 - (1 - s^r)^b</code></pre>
+    <p><b>手算一遍</b>：沿用图 4 的那对集合。A 有 5 个 shingle，B 多一个 <code>li|li|li</code>，交集 5、并集 6，真实 Jaccard = 5/6 = <b>0.833</b>。下面用 8 个哈希函数把它估出来，全程可以手算核对。</p>
+    <p>第一步，把每个 shingle 先哈希成一个整数 id（真实实现就是 <code>md5</code> 取前几位转整数）：</p>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>shingle</th><th>id = md5 前 6 位 mod 1000003</th><th>在 A 中</th><th>在 B 中</th></tr></thead>
+        <tbody>
+          <tr><td><code>div|h1|p</code></td><td>637666</td><td>是</td><td>是</td></tr>
+          <tr><td><code>h1|p|ul</code></td><td>975104</td><td>是</td><td>是</td></tr>
+          <tr><td><code>p|ul|li</code></td><td>541776</td><td>是</td><td>是</td></tr>
+          <tr><td><code>ul|li|li</code></td><td>590423</td><td>是</td><td>是</td></tr>
+          <tr><td><code>li|li|footer</code></td><td>935555</td><td>是</td><td>是</td></tr>
+          <tr><td><code>li|li|li</code></td><td>260061</td><td>否</td><td>是</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>第二步，取 8 个哈希函数 <code>h_i(x) = (a_i·x + b_i) mod 1000003</code>，每个函数在各自集合里取<b>最小值</b>。最小值落在哪个 shingle 上也一并列出来，方便核对：</p>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>i</th><th>h_i(x)</th><th>A 的最小值（落在）</th><th>B 的最小值（落在）</th><th>相同？</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>(3x+7) mod P</td><td>625332（p|ul|li）</td><td>625332（p|ul|li）</td><td>✓</td></tr>
+          <tr><td>2</td><td>(5x+11) mod P</td><td>188332（div|h1|p）</td><td>188332（div|h1|p）</td><td>✓</td></tr>
+          <tr><td>3</td><td>(7x+13) mod P</td><td>132962（ul|li|li）</td><td>132962（ul|li|li）</td><td>✓</td></tr>
+          <tr><td>4</td><td>(11x+17) mod P</td><td>14322（div|h1|p）</td><td>14322（div|h1|p）</td><td>✓</td></tr>
+          <tr><td>5</td><td>(13x+19) mod P</td><td>43086（p|ul|li）</td><td>43086（p|ul|li）</td><td>✓</td></tr>
+          <tr><td>6</td><td>(17x+23) mod P</td><td>37184（ul|li|li）</td><td>37184（ul|li|li）</td><td>✓</td></tr>
+          <tr><td>7</td><td>(19x+29) mod P</td><td>115647（div|h1|p）</td><td>115647（div|h1|p）</td><td>✓</td></tr>
+          <tr><td>8</td><td>(31x+41) mod P</td><td>2159（li|li|footer）</td><td>61908（li|li|li）</td><td>✗</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>第三步，把每列的最小值拼成签名向量：</p>
+    <pre><code>sig_A = [625332, 188332, 132962, 14322, 43086, 37184, 115647, 2159]
+sig_B = [625332, 188332, 132962, 14322, 43086, 37184, 115647, 61908]
+<span class="c"># 逐位比：8 位里 7 位相同</span>
+jaccard_hat = 7 / 8 = 0.875      <span class="c"># 真值 5/6 = 0.833，差 0.042</span></code></pre>
+    <p>第 8 个函数为什么不同？因为 <code>li|li|footer</code> 和 <code>li|li|li</code> 是两个不同的元素，B 里多出来的那个把最小值换掉了。这正是「签名位相同的概率 = Jaccard」的直观来源：<b>只有当某个元素同时属于 A 和 B、且它在 A∪B 里恰好是最小值时，这一位才会相同</b>——这个事件发生的概率就是 |A∩B|/|A∪B|。</p>
+    <div class="note">
+      <b>一个必须踩过的坑：不能拿 1、2、3… 当元素 id。</b>如果 id 就是 1–6，那么 <code>(a·x+b) mod P</code> 在 a&gt;0 时是单调的，最小值永远落在 id 最小的那个元素上，8 个函数会给出完全一样的签名，估计恒等于 1。真实实现里「第 i 个哈希函数」本质是对元素 id 做一次随机置换，所以先 <code>md5</code> 再取模这一步不能省。
+    </div>
+    <p><b>接上 LSH</b>：把这 8 行签名切成 b=4 个 band、每 band r=2 行，逐 band 比对：</p>
+    <pre><code>band1 (625332, 188332)   相同
+band2 (132962, 14322)    相同
+band3 (43086, 37184)     相同
+band4 (115647, 2159)  vs  (115647, 61908)   不同
+<span class="c"># 只要有一个 band 完全相同 → 判为候选对</span>
+<span class="c"># 前 3 个 band 都相同，进候选；后续再用完整签名算精确估计</span></code></pre>
+    <p>按 <code>P(s) = 1 − (1 − s^r)^b</code>，s=0.833、r=2、b=4 时 P = 1 − (1 − 0.694)^4 = <b>0.983</b>——这类页有 98% 的概率被召回，漏掉的 2% 就是 LSH 的固有代价。</p>
+    <p><b>误差有多大</b>：n=8 时标准误 √(s(1−s)/n) = √(0.833×0.167/8) ≈ <b>0.132</b>，所以 0.875 这个数只能读成「八成多」。生产上 n=128 才把误差压到 ±0.09，n=256 到 ±0.06——<b>精度只由签名长度决定，和数据量无关</b>。</p>
     <p><b>复杂度</b>：建签名 O(n·|S|)，查询 O(1) 桶查找。<b>坑</b>：LSH 的 b、r 决定「S 曲线」的陡峭程度，选错了要么召回低要么桶爆炸。经验做法是先在样本上画出 P(s) 曲线，让拐点落在你的判定阈值附近（比如 s≈0.8）。</p>
     <p><b>证据</b>：MinHash 与 LSH 的原始形式来自 Broder 的 resemblance 工作与 Indyk-Motwani 的 LSH 框架 <span class="tag t-paper">论文结论</span>；HuggingFace 的 FineWeb 数据集在构建时用 MinHash 做跨文档去重，属于公开的大规模工程案例 <span class="tag t-test">工程实践</span>（媒体转述，未见官方技术细节）。</p>
 
@@ -707,6 +760,41 @@ for feat in shingles:              <span class="c"># 特征可以是 shingle、�
 fingerprint = sum(1 &lt;&lt; i for i in range(64) if v[i] &gt; 0)
 
 distance = popcount(fp_a ^ fp_b)   <span class="c"># Hamming 距离，0–64</span></code></pre>
+    <p><b>手算一遍</b>：为了能手算，把 64 位缩成 8 位——除了位数，每一步和 64 位完全相同。取一页的 4 个 shingle 当特征，权重 = 它在这页里出现的次数（<code>div|h1|p</code> 出现 3 次，<code>p|ul|li</code> 2 次，其余各 1 次），每个特征哈希成一个 8 位整数：</p>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>特征</th><th>权重 w</th><th>hash8</th><th>b8</th><th>b7</th><th>b6</th><th>b5</th><th>b4</th><th>b3</th><th>b2</th><th>b1</th></tr></thead>
+        <tbody>
+          <tr><td><code>div|h1|p</code></td><td>3</td><td>10100010</td><td>+3</td><td>−3</td><td>+3</td><td>−3</td><td>−3</td><td>−3</td><td>+3</td><td>−3</td></tr>
+          <tr><td><code>h1|p|ul</code></td><td>1</td><td>11110011</td><td>+1</td><td>+1</td><td>+1</td><td>+1</td><td>−1</td><td>−1</td><td>+1</td><td>+1</td></tr>
+          <tr><td><code>p|ul|li</code></td><td>2</td><td>11111100</td><td>+2</td><td>+2</td><td>+2</td><td>+2</td><td>+2</td><td>+2</td><td>−2</td><td>−2</td></tr>
+          <tr><td><code>ul|li|li</code></td><td>1</td><td>10110000</td><td>+1</td><td>−1</td><td>+1</td><td>+1</td><td>−1</td><td>−1</td><td>−1</td><td>−1</td></tr>
+          <tr><td><b>逐位求和</b></td><td></td><td></td><td><b>+7</b></td><td><b>−1</b></td><td><b>+7</b></td><td><b>+1</b></td><td><b>−3</b></td><td><b>−3</b></td><td><b>+1</b></td><td><b>−5</b></td></tr>
+          <tr><td><b>取符号</b></td><td></td><td></td><td><b>1</b></td><td><b>0</b></td><td><b>1</b></td><td><b>1</b></td><td><b>0</b></td><td><b>0</b></td><td><b>1</b></td><td><b>0</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>规则只有一条：<b>该位为 1 就加 w，为 0 就减 w；最后和为正取 1，否则取 0</b>（和恰好为 0 时按 0 处理，这个约定要写死在代码里，否则同一份数据两次跑出不同指纹）。于是指纹 = <code>10110010</code> = <b>178</b>。</p>
+    <p>换一页试试：B 页把 <code>ul|li|li</code> 换成了 <code>li|li|footer</code>（hash8 = 11001010，权重 1），其余三个特征不变：</p>
+    <pre><code>div|h1|p      +3 −3 +3 −3 −3 −3 +3 −3
+h1|p|ul       +1 +1 +1 +1 −1 −1 +1 +1
+p|ul|li       +2 +2 +2 +2 +2 +2 −2 −2
+li|li|footer  +1 +1 −1 −1 +1 −1 +1 −1
+<span class="c"># 逐位求和</span>
+              +7 +1 +5 −1 −1 −3 +3 −5
+<span class="c"># 取符号</span>
+指纹 = 11100010 = 226
+
+Hamming(10110010, 11100010) = 2   <span class="c"># 只有 b7、b4 两位不同</span></code></pre>
+    <p>换掉一个 shingle，只翻 2 位——这就是 SimHash 能判近重复的原因：<b>局部改动只影响少数位，而整体换模板会翻掉一半左右的位</b>。</p>
+    <p><b>64 位就是把 8 换成 64</b>，表格加宽到 64 列，其余一步不改。报告里那组实测就是 64 位跑的：同模板、文本全换的两页 Hamming <b>0</b>；详情页 vs 列表页 Hamming <b>25</b>（约 39% 的位不同，接近随机）。</p>
+    <div class="note">
+      <b>权重从哪来，为什么非加权不可。</b>权重通常取三种：该 shingle 在页内出现的次数（最常用）、标签的稀有度（<code>div</code> 这种到处都有的给低权重、<code>table</code> 给高权重）、或手工指定的结构重要性。不加权（每个特征都算 1 票）时，长页面的特征数远多于短页面，投票结果被<b>长度</b>主导而不是被<b>结构</b>主导——这就是 4.3 末尾说的「权重稀释」。加权是把「这块结构有多重要」写进指纹的唯一入口。
+    </div>
+    <div class="note">
+      <b>特征太少时指纹不稳，这是玩具例子的局限。</b>上面 4 个特征是为了能手算。实测过一页 41 个标签（36 个不同 shingle）的页面，只把一个 <code>footer</code> 换成 <code>section</code>，Hamming 就跳到 <b>8</b>——因为特征少时每位票数差距小，几个特征的翻转就足以改符号。真实页面通常有几百到几千个 shingle，单点改动只影响少数位。所以：<b>位数决定分辨率，特征数决定稳定性</b>，两者都要够。
+    </div>
+    <p><b>阈值怎么定</b>：64 位下报告 5.2 采用 <b>Hamming ≤ 3</b> 判近重复，对应 Moz 的 4×16 分块、k=2 口径；工程上常见区间是 3–6，超过 10 基本可判为不同模板 <span class="tag t-test">工程经验</span>。阈值要按语料定：同模板站群取 3 就够，跨站镜像站得放宽到 6 左右，否则召回不够。</p>
     <p><b>为什么有效</b>：Charikar 的随机超平面结论是 <code>Pr[h(u)=h(v)] = 1 − θ(u,v)/π</code>，即单个随机位不同的概率正比于两向量的夹角；把 t 个位拼起来，Hamming 距离就是夹角的一个估计，与余弦相似度的偏差在 0.878 因子以内 <span class="tag t-paper">论文结论</span>。</p>
     <p><b>工程上的关键一步是索引</b>：64 位指纹要查「Hamming 距离 ≤ k」的近邻，暴力比全库是 O(N)。Google 爬虫的做法是把 64 位切成 4 段 16 位，利用鸽巢原理——若两指纹距离 ≤ 3，则至少有一段完全相同；于是对 4 段各建一张排序表，查询时只查 4 个桶 <span class="tag t-paper">论文结论</span>（Manku 等，WWW 2007；原文未能取到，按二手转述）。</p>
     <p><b>坑</b>：SimHash 对「特征集合的细微变化」不敏感，但对「特征权重的整体偏移」很敏感。如果两页长度差十倍，短页的每个特征权重被稀释，Hamming 距离会虚高。常见修法是按特征频次加权，或先做长度归一化。</p>

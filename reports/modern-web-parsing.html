@@ -1,0 +1,1263 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>前沿网页解析方法 · 从抽取正文到喂给 Agent</title>
+<style>
+:root{
+  --ink:#15171b;
+  --ink-2:#3b4048;
+  --muted:#71767f;
+  --faint:#9aa0a8;
+  --paper:#f6f5f1;
+  --card:#ffffff;
+  --line:#e3dfd6;
+  --line-2:#eeebe4;
+  --teal:#1f5f5b;
+  --teal-soft:#e6efed;
+  --terra:#a9502c;
+  --terra-soft:#f6e9e2;
+  --indigo:#3b4a78;
+  --indigo-soft:#e8eaf2;
+  --gold:#a8862c;
+  --gold-soft:#f5efdd;
+  --serif:"Noto Serif SC","Songti SC","Source Han Serif SC",Georgia,serif;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","MiSans","Noto Sans SC","Helvetica Neue",Arial,sans-serif;
+  --mono:"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{
+  background:var(--paper);
+  color:var(--ink);
+  font-family:var(--sans);
+  font-size:16px;
+  line-height:1.75;
+  -webkit-font-smoothing:antialiased;
+  letter-spacing:.01em;
+}
+::selection{background:#d8e6e2}
+a{color:inherit;text-decoration:none}
+
+/* ---------- progress ---------- */
+#progress{position:fixed;top:0;left:0;height:2px;background:var(--teal);width:0;z-index:100;transition:width .1s linear}
+
+/* ---------- rail ---------- */
+.rail{
+  position:fixed;left:0;top:0;height:100vh;width:212px;
+  padding:44px 22px 30px 30px;
+  border-right:1px solid var(--line);
+  display:none;flex-direction:column;justify-content:space-between;
+  background:linear-gradient(180deg,#f9f8f4,#f6f5f1);
+  z-index:50;
+}
+.rail .brand{font-family:var(--serif);font-size:15px;letter-spacing:.06em;color:var(--ink);line-height:1.5}
+.rail .brand span{display:block;font-family:var(--sans);font-size:10.5px;letter-spacing:.18em;color:var(--faint);margin-top:6px;text-transform:uppercase}
+.rail nav{margin-top:38px;display:flex;flex-direction:column;gap:2px}
+.rail nav a{
+  font-size:12.5px;color:var(--muted);padding:7px 0 7px 14px;position:relative;
+  border-left:1px solid var(--line);transition:color .2s,border-color .2s;
+}
+.rail nav a::before{content:"";position:absolute;left:-2.5px;top:50%;width:4px;height:4px;border-radius:50%;background:var(--line);transform:translateY(-50%);transition:background .2s}
+.rail nav a:hover{color:var(--ink)}
+.rail nav a.on{color:var(--teal);border-color:var(--teal);font-weight:600}
+.rail nav a.on::before{background:var(--teal)}
+.rail .foot{font-size:10.5px;color:var(--faint);line-height:1.7;letter-spacing:.04em}
+@media(min-width:1120px){
+  .rail{display:flex}
+  .wrap{margin-left:212px}
+}
+
+/* ---------- layout ---------- */
+.wrap{max-width:100%;}
+.inner{max-width:940px;margin:0 auto;padding:0 26px}
+@media(min-width:1120px){.inner{max-width:880px;margin:0 auto;padding:0 48px}}
+
+/* ---------- hero ---------- */
+.hero{padding:74px 0 0;position:relative;overflow:hidden}
+.hero .kicker{
+  display:inline-flex;align-items:center;gap:9px;
+  font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--teal);
+  border:1px solid #cfdedb;background:#eef4f2;padding:5px 12px;border-radius:2px;
+}
+.hero h1{
+  font-family:var(--serif);font-weight:700;font-size:clamp(30px,4.4vw,46px);
+  line-height:1.22;letter-spacing:-.01em;margin:26px 0 0;
+}
+.hero h1 em{font-style:normal;color:var(--teal)}
+.hero .sub{
+  font-family:var(--serif);font-size:clamp(15px,1.9vw,19px);color:var(--ink-2);
+  margin-top:20px;line-height:1.85;max-width:640px;
+}
+.hero .meta{
+  margin-top:30px;padding-top:18px;border-top:1px solid var(--line);
+  display:flex;flex-wrap:wrap;gap:8px 30px;font-size:12px;color:var(--muted);letter-spacing:.03em;
+}
+.hero .meta b{font-weight:600;color:var(--ink-2)}
+
+/* stat strip */
+.stats{
+  margin-top:44px;display:grid;grid-template-columns:repeat(2,1fr);
+  border-top:1px solid var(--line);border-left:1px solid var(--line);
+}
+@media(min-width:720px){.stats{grid-template-columns:repeat(4,1fr)}}
+.stat{
+  border-right:1px solid var(--line);border-bottom:1px solid var(--line);
+  padding:22px 20px 20px;background:rgba(255,255,255,.5);
+}
+.stat .n{font-family:var(--serif);font-size:30px;line-height:1.1;letter-spacing:-.02em}
+.stat .n small{font-size:14px;font-family:var(--sans);font-weight:500;margin-left:2px;color:var(--ink-2)}
+.stat .l{font-size:11.5px;color:var(--muted);margin-top:9px;line-height:1.6}
+.stat .s{font-size:10px;color:var(--faint);margin-top:6px;letter-spacing:.06em}
+
+/* ---------- section ---------- */
+.sec{padding:76px 0 8px;position:relative}
+.sec-head{display:flex;gap:18px;align-items:flex-start;margin-bottom:8px}
+.sec-num{
+  font-family:var(--serif);font-size:13px;color:var(--teal);letter-spacing:.1em;
+  padding-top:9px;min-width:34px;border-top:1px solid var(--teal);
+}
+.sec-head h2{font-family:var(--serif);font-size:clamp(24px,3.2vw,32px);line-height:1.35;font-weight:700;letter-spacing:-.01em}
+.lede{font-size:15px;color:var(--ink-2);margin:14px 0 0;max-width:700px;line-height:1.95}
+.lede strong{font-weight:600;color:var(--ink);background:linear-gradient(transparent 62%,#dfeae7 62%)}
+h3{font-family:var(--serif);font-size:19px;font-weight:700;margin:44px 0 12px;letter-spacing:.01em}
+h3 .idx{color:var(--faint);font-family:var(--sans);font-size:12px;font-weight:500;margin-right:9px;letter-spacing:.1em}
+h4{font-size:14.5px;font-weight:600;margin:24px 0 8px;color:var(--ink)}
+p{margin:12px 0;color:var(--ink-2);font-size:15px}
+p.tight{margin:8px 0}
+ul,ol{margin:12px 0 12px 20px;color:var(--ink-2);font-size:15px}
+li{margin:7px 0;line-height:1.8}
+li::marker{color:var(--faint)}
+strong{font-weight:600;color:var(--ink)}
+code{font-family:var(--mono);font-size:12.5px;background:#efece4;padding:1.5px 5px;border-radius:2px;color:#5a4a2e}
+
+/* tags */
+.tag{
+  display:inline-block;font-size:10px;letter-spacing:.08em;padding:1px 7px;border-radius:2px;
+  vertical-align:1px;white-space:nowrap;font-weight:600;line-height:1.7;
+}
+.t-vendor{background:var(--terra-soft);color:var(--terra);border:1px solid #ecd5c9}
+.t-paper{background:var(--indigo-soft);color:var(--indigo);border:1px solid #d5daea}
+.t-test{background:var(--teal-soft);color:var(--teal);border:1px solid #cfe0dc}
+.t-media{background:#f0eee9;color:#6d6a62;border:1px solid #e2ded5}
+
+/* cards */
+.card{background:var(--card);border:1px solid var(--line);padding:24px 26px;margin:20px 0}
+.card.flat{background:transparent;border-left:2px solid var(--teal);border-top:none;border-right:none;border-bottom:none;padding:6px 0 6px 20px}
+.grid{display:grid;gap:16px;margin:22px 0}
+.g2{grid-template-columns:1fr}
+.g3{grid-template-columns:1fr}
+@media(min-width:700px){.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}}
+.mini{background:var(--card);border:1px solid var(--line);padding:18px 20px}
+.mini .h{font-size:13px;font-weight:700;letter-spacing:.02em;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mini p{font-size:13px;line-height:1.75;margin:6px 0 0;color:var(--muted)}
+
+/* callout */
+.note{
+  border:1px solid var(--line);background:#fbfaf6;padding:18px 22px;margin:22px 0;
+  font-size:13.5px;line-height:1.85;color:var(--ink-2);position:relative;
+}
+.note::before{content:"注";position:absolute;left:-1px;top:-1px;background:var(--gold-soft);color:var(--gold);font-size:10px;font-weight:700;padding:2px 7px;letter-spacing:.1em}
+.note b{color:var(--ink)}
+
+/* figure */
+figure{margin:28px 0}
+figure svg{display:block;width:100%;height:auto}
+figcaption{font-size:11.5px;color:var(--faint);margin-top:10px;line-height:1.7;letter-spacing:.02em}
+figcaption b{color:var(--muted);font-weight:600}
+
+/* table */
+.tbl-wrap{overflow-x:auto;margin:22px 0;border:1px solid var(--line);background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:12.8px;min-width:560px}
+th,td{padding:11px 14px;text-align:left;border-bottom:1px solid var(--line-2);vertical-align:top;line-height:1.65}
+th:first-child,td:first-child{min-width:118px}
+th{background:#f3f1ea;font-weight:600;font-size:11.5px;letter-spacing:.06em;color:var(--ink-2);white-space:nowrap}
+tr:last-child td{border-bottom:none}
+td b{font-weight:600}
+tbody tr:hover{background:#fbfaf6}
+
+/* code block */
+pre{
+  background:#f7f5ef;color:var(--ink-2);padding:16px 18px 16px 20px;overflow-x:auto;margin:18px 0;
+  font-family:var(--mono);font-size:12px;line-height:1.8;border-radius:2px;
+  border:1px solid var(--line);border-left:2px solid #cfd9d6;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.7);
+}
+pre code{background:none;padding:0;border-radius:0;color:inherit;font-size:inherit}
+pre .k{color:#1f5f5b;font-weight:600}
+pre .s{color:#8a4526}
+pre .c{color:#6d737c;font-style:italic}
+pre .n{color:#6b4f7a}
+pre::selection,pre *::selection{background:#dfeae7}
+
+/* bars */
+.bars{margin:20px 0}
+.bar-row{display:grid;grid-template-columns:132px 1fr 62px;align-items:center;gap:12px;padding:5px 0;font-size:12.5px}
+.bar-row .nm{color:var(--ink-2);text-align:right;line-height:1.4}
+.bar-row .track{height:16px;background:#eeece5;position:relative;overflow:hidden}
+.bar-row .fill{height:100%;width:0;transition:width 1.1s cubic-bezier(.2,.7,.2,1);background:var(--teal)}
+.bar-row .val{font-family:var(--mono);font-size:11.5px;color:var(--ink-2);text-align:right}
+.bar-row.hi .fill{background:var(--terra)}
+.bar-row.dim .fill{background:#b9c4c2}
+@media(max-width:560px){.bar-row{grid-template-columns:96px 1fr 54px;font-size:11.5px}}
+.scale{display:grid;grid-template-columns:132px 1fr 62px;gap:12px;font-size:9.5px;color:#b3b8bf;margin:14px 0 -6px}
+.scale .r{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:3px}
+@media(max-width:560px){.scale{grid-template-columns:96px 1fr 54px}}
+
+/* timeline */
+.tl{position:relative;margin:34px 0 10px;padding-left:26px}
+.tl::before{content:"";position:absolute;left:5px;top:6px;bottom:6px;width:1px;background:linear-gradient(180deg,var(--line),#d5d0c4,var(--line))}
+.tl-item{position:relative;padding:0 0 26px}
+.tl-item::before{
+  content:"";position:absolute;left:-25px;top:8px;width:9px;height:9px;border-radius:50%;
+  background:var(--paper);border:1.5px solid var(--faint);
+}
+.tl-item.key::before{background:var(--teal);border-color:var(--teal);box-shadow:0 0 0 4px #e3eeeb}
+.tl-date{font-family:var(--mono);font-size:11px;color:var(--faint);letter-spacing:.06em}
+.tl-t{font-size:14.5px;font-weight:600;margin:2px 0 3px}
+.tl-d{font-size:13px;color:var(--muted);line-height:1.75}
+.tl-item.key .tl-t{color:var(--teal)}
+
+/* pills */
+.pills{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+.pill{font-size:11.5px;padding:4px 11px;border:1px solid var(--line);background:var(--card);color:var(--ink-2);border-radius:20px}
+.pill b{color:var(--teal)}
+
+/* reveal */
+.rv{opacity:0;transform:translateY(14px);transition:opacity .7s ease,transform .7s ease}
+.rv.in{opacity:1;transform:none}
+@media(prefers-reduced-motion:reduce){.rv{opacity:1;transform:none;transition:none}.bar-row .fill{transition:none}}
+
+/* sources */
+.src{list-style:none;margin:20px 0 0;padding:0}
+.src li{
+  display:grid;grid-template-columns:1fr;gap:2px;padding:13px 0;border-bottom:1px solid var(--line-2);
+  font-size:12.5px;line-height:1.7;margin:0;
+}
+@media(min-width:640px){.src li{grid-template-columns:78px 1fr;gap:14px}}
+.src .d{font-family:var(--mono);font-size:10px;white-space:nowrap;color:var(--faint);padding-top:2px}
+.src .t{color:var(--ink-2)}
+.src .t a{color:var(--teal);border-bottom:1px solid #cfe0dc;word-break:break-all}
+.src .t .who{color:var(--faint);font-size:11px;margin-left:6px}
+
+/* heatmap */
+.hm td{text-align:center;font-family:var(--mono);font-size:11.5px;padding:9px 8px}
+.hm td:first-child{text-align:left;font-family:var(--sans);font-size:12.5px}
+.hm .s5{background:#cfe0dc;color:#123c39;font-weight:600}
+.hm .s4{background:#dde9e6;color:#1f5f5b}
+.hm .s3{background:#f0eee7;color:#6d6a62}
+.hm .s2{background:#f6e3d9;color:#8a4526}
+.hm .s1{background:#eecfc1;color:#7a3a1e;font-weight:600}
+
+.small{font-size:11.5px;color:var(--faint);line-height:1.8;margin-top:-8px}
+
+footer{margin-top:70px;padding:34px 0 60px;border-top:1px solid var(--line);font-size:11.5px;color:var(--faint);line-height:1.9}
+footer b{color:var(--muted);font-weight:600}
+</style>
+</head>
+<body>
+<div id="progress"></div>
+
+<aside class="rail">
+  <div>
+    <div class="brand">前沿网页解析<br>方法调研<span>Modern Web Parsing · 2026.12</span></div>
+    <nav>
+      <a href="#s0" class="on">摘要</a>
+      <a href="#s1">01 问题变了</a>
+      <a href="#s2">02 DOM 直读</a>
+      <a href="#s3">03 可访问性树</a>
+      <a href="#s4">04 视觉路线</a>
+      <a href="#s5">05 混合路线</a>
+      <a href="#s6">06 表示学习</a>
+      <a href="#s7">07 Web Agent</a>
+      <a href="#s8">08 结构化抽取</a>
+      <a href="#s9">09 2025 新动向</a>
+      <a href="#s10">10 横向对比</a>
+      <a href="#s11">11 工程建议</a>
+      <a href="#s12">12 来源</a>
+    </nav>
+  </div>
+  <div class="foot">资料截至 2026-12-01<br>论文 / 厂商 / 实测 / 经验 分列标注</div>
+</aside>
+
+<div class="wrap">
+
+<header class="hero">
+  <div class="inner">
+    <div class="kicker">技术调研 · Modern Web Parsing 2024–2026</div>
+    <h1>网页不再被「抽取」，<br>而是被<em>喂给 Agent</em></h1>
+    <p class="sub">2020 年前后，「网页解析」指的是从 HTML 里把正文捞出来——Readability、Boilerpipe、一堆 XPath 规则。今天同一个词指的是另一件事：把一棵 DOM 树、一张截图、或者一份可访问性树，压成模型能读、能点、能算得起 token 的东西。这份报告只讲近两年的路线，逐条拆原理、代表工作、成本与失效场景，并给出一张五维对比表和选型建议。</p>
+    <div class="meta">
+      <span><b>调研范围</b>　DOM 蒸馏 / 可访问性树 / 视觉解析 / 混合对齐 / 表示学习 / Web Agent / 结构化抽取 / WebMCP</span>
+      <span><b>资料截止</b>　2026-12-01</span>
+      <span><b>证据分级</b>　论文结论 · 厂商宣称 · 工程实测 · 二手转述 · 本文推测</span>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="n">7<small>条</small></div><div class="l">当前主流的解析路线</div><div class="s">综述归纳</div></div>
+      <div class="stat"><div class="n">6<small>%</small></div><div class="l">只留标签序列时 token 降到原始 HTML 的比例</div><div class="s">本文实测</div></div>
+      <div class="stat"><div class="n">59.1<small>%</small></div><div class="l">WebVoyager 论文报告的任务成功率</div><div class="s">论文结论</div></div>
+      <div class="stat"><div class="n">38.1<small>%</small></div><div class="l">Operator 在 OSWorld 上的成绩（人类 72.4%）</div><div class="s">厂商宣称</div></div>
+    </div>
+  </div>
+</header>
+
+<main>
+
+<!-- ================= 00 摘要 ================= -->
+<section class="sec" id="s0">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">00</div><h2>摘要：六个判断</h2></div>
+    <p class="lede">这份报告不按「算法」组织，按<strong>「你要拿页面干什么」</strong>组织。同一个页面，抽一次数据、让 Agent 点十次、还是每天监控一万个站，最优的解析方式完全不同——甚至不是同一条技术路线。</p>
+
+    <div class="grid g2">
+      <div class="mini rv">
+        <div class="h">① 目标从「内容」变成「可操作性」</div>
+        <p>以前解析的产物是正文文本，衡量指标是抽取准确率。现在产物是「模型能据以决策的状态表示」，衡量指标变成任务成功率 + token 成本 + 延迟。这两个目标会打架：正文抽得越干净，可点的按钮丢得越多。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">② token 成本是硬约束，不是优化项</div>
+        <p>一个现代 SPA 的 <code>outerHTML</code> 随手 5 万字符以上。按 20 轮交互算，光页面状态就几十万 token。所以「裁剪」不是可选项，而是所有路线共同的第一步。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">③ 可访问性树是当前性价比最高的默认解</div>
+        <p>它天然只保留「有语义、可交互」的节点，丢掉表现型 div，同时保留 role / name / 状态。Playwright 把它做成 YAML 快照，browser-use 一类工具直接用它给元素编号。代价是 canvas 和自定义控件会整块消失。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">④ 视觉路线解决的是「DOM 里没有的东西」</div>
+        <p>canvas 画布、图片按钮、跨 iframe 的浮层、纯 CSS 伪元素——这些在 DOM 里是空白，在截图里清清楚楚。OmniParser 这类工作把截图变成「带编号的框 + 局部语义」，让模型点得准。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">⑤ DOM 预训练模型已被通用多模态吃掉</div>
+        <p>MarkupLM（2021）那类「用 XPath 嵌入做 DOM 预训练」的思路，在 2024 年后基本没有新的独立工作——通用 VLM 直接吃截图 + 文本，效果更好、维护成本更低。它现在的价值是「结构化特征的思路」，不是「拿来用的模型」。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">⑥ 2025 之后，页面开始主动「声明」自己</div>
+        <p>WebMCP 让表单直接注册成工具，Agent 不用再猜哪个输入框是搜索框。这条路如果铺开，解析的终点是「不需要解析」——但截至现在还是实验特性，只有 Chrome 在源试用。</p>
+      </div>
+    </div>
+
+    <div class="note rv">
+      <b>先说清边界</b>　正则、XPath/CSS 选择器规则、Readability、Boilerpipe、基于文本密度/标签比的特征工程——这些不是「不好」，而是已经退成兜底手段：站点结构稳定、字段固定时它们仍然最便宜最快。本文只在 11.3 的兜底策略里提一句，不展开。
+    </div>
+  </div>
+</section>
+
+<!-- ================= 01 问题变了 ================= -->
+<section class="sec" id="s1">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">01</div><h2>问题重定义：解析的产物变了</h2></div>
+    <p class="lede">「网页解析」这个词没变，但它服务的下游变了三次。<strong>下游要什么，决定了上游怎么切。</strong></p>
+
+    <h3><span class="idx">1.1</span>三次迁移</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>阶段</th><th>下游是谁</th><th>产物</th><th>成功标准</th><th>主流手段</th></tr></thead>
+        <tbody>
+          <tr><td><b>2010s</b></td><td>搜索引擎、比价、舆情系统</td><td>正文文本 + 结构化字段</td><td>抽取准确率 / 召回率</td><td>Readability、Boilerpipe、模板规则、XPath</td></tr>
+          <tr><td><b>2020–2023</b></td><td>信息抽取模型、RAG 管道</td><td>分块文本 + 元数据</td><td>下游任务指标</td><td>DOM 树 + 文本密度、MarkupLM 类表示学习</td></tr>
+          <tr><td><b>2024–2026</b></td><td>LLM / 多模态 Agent</td><td><b>可操作的状态表示</b></td><td>任务成功率 + token 成本 + 延迟</td><td>DOM 蒸馏、可访问性树、截图 + 标注、混合</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>第三阶段最本质的变化是：<b>解析结果要被「读」很多次，而且每次读完还要产生动作</b>。文本抽取错一个字段，下游只是少一条数据；状态表示漏一个按钮，Agent 就直接卡死。所以容错的方向反过来了——宁可多给一点噪声，也不能漏掉可交互元素。</p>
+
+    <h3><span class="idx">1.2</span>四个绕不过去的现实约束</h3>
+    <div class="grid g2">
+      <div class="mini rv">
+        <div class="h">① token 预算</div>
+        <p>上下文窗口再大也是有限的，而且按 token 计费。一个页面状态 3 万 token、跑 20 步，就是 60 万 token 的输入。裁剪、摘要、只给视口内元素，都是被这一条逼出来的。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">② 动态渲染</div>
+        <p>raw HTML 里没有内容，内容在 JS 执行之后才有。React/Vue 应用的首屏 HTML 常常只有一个 <code>&lt;div id="root"&gt;&lt;/div&gt;</code>。解析必须发生在渲染之后，或者干脆走接口层。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">③ SPA 与 Shadow DOM</div>
+        <p>Shadow DOM 把子树封在 <code>shadowRoot</code> 里，普通 <code>querySelectorAll</code> 穿不进去；自定义元素 <code>&lt;my-button&gt;</code> 在 DOM 里是个空壳，语义全在 JS 里。这两类会让「按标签解析」直接失效。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">④ 反爬与对抗</div>
+        <p>随机 class 名、动态混淆的 DOM 结构、把关键内容画进 canvas、检测无头浏览器。解析器不只是「读」，还要先「拿到」——这一步的成本经常被低估。</p>
+      </div>
+    </div>
+
+    <figure class="rv">
+      <svg viewBox="0 0 880 300" role="img" aria-label="网页解析目标的三次迁移时间线">
+        <line x1="40" y1="150" x2="850" y2="150" stroke="#d5d0c4" stroke-width="1"/>
+        <g font-size="10" fill="#9aa0a8">
+          <text x="60" y="176">2015</text><text x="240" y="176">2019</text><text x="420" y="176">2022</text><text x="600" y="176">2024</text><text x="780" y="176">2026</text>
+        </g>
+        <g>
+          <circle cx="120" cy="150" r="5" fill="#b9c4c2"/>
+          <circle cx="300" cy="150" r="5" fill="#b9c4c2"/>
+          <circle cx="480" cy="150" r="6" fill="#a8862c"/>
+          <circle cx="660" cy="150" r="7" fill="#1f5f5b"/>
+          <circle cx="810" cy="150" r="7" fill="#a9502c"/>
+        </g>
+        <g font-size="10.5" fill="#3b4048">
+          <text x="70" y="126" font-weight="600">正文抽取</text>
+          <text x="70" y="110" font-size="9.5" fill="#71767f">Readability / Boilerpipe</text>
+          <text x="70" y="96" font-size="9.5" fill="#9aa0a8">产物：文本</text>
+
+          <text x="250" y="126" font-weight="600">模板规则</text>
+          <text x="250" y="110" font-size="9.5" fill="#71767f">XPath / CSS 选择器</text>
+          <text x="250" y="96" font-size="9.5" fill="#9aa0a8">产物：字段</text>
+
+          <text x="430" y="126" font-weight="600">DOM 表示学习</text>
+          <text x="430" y="110" font-size="9.5" fill="#71767f">MarkupLM / DOM-LM</text>
+          <text x="430" y="96" font-size="9.5" fill="#9aa0a8">产物：向量</text>
+
+          <text x="610" y="126" font-weight="600">视觉 + 标注</text>
+          <text x="610" y="110" font-size="9.5" fill="#71767f">SoM / OmniParser</text>
+          <text x="610" y="96" font-size="9.5" fill="#9aa0a8">产物：带编号的框</text>
+
+          <text x="760" y="126" font-weight="600">页面自声明</text>
+          <text x="760" y="110" font-size="9.5" fill="#71767f">WebMCP / 原生 AI</text>
+          <text x="760" y="96" font-size="9.5" fill="#9aa0a8">产物：工具调用</text>
+        </g>
+        <g font-size="10" fill="#71767f">
+          <text x="70" y="200">↓ 解析 = 读懂内容</text>
+          <text x="430" y="200">↓ 解析 = 理解结构</text>
+          <text x="700" y="200">↓ 解析 = 提供操作面</text>
+        </g>
+        <rect x="40" y="222" width="810" height="52" fill="#eef4f2" stroke="#cfdedb"/>
+        <text x="56" y="244" font-size="10.5" fill="#1f5f5b" font-weight="600">同一条时间轴上，失败代价在变大：抽错一个字段只是少一条数据，漏掉一个按钮 Agent 直接卡死。</text>
+        <text x="56" y="264" font-size="10" fill="#3b4048">所以 2024 年后的解析器普遍「宁可多给噪声，不可漏掉可交互元素」——容错方向反过来了。</text>
+      </svg>
+      <figcaption>图 1　解析目标的三次迁移。注意最右侧：如果页面能自己声明工具，解析这一步理论上可以消失。</figcaption>
+    </figure>
+
+    <h3><span class="idx">1.3</span>先把术语钉死</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>词</th><th>一句话人话解释</th><th>为什么在这份报告里重要</th></tr></thead>
+        <tbody>
+          <tr><td><b>DOM</b></td><td>浏览器把 HTML 解析成的一棵树，每个标签是一个节点</td><td>所有解析路线的原料，也是最贵的那种原料</td></tr>
+          <tr><td><b>可访问性树</b></td><td>给读屏软件用的那棵树，只保留「有角色、有名字、能操作」的节点</td><td>天然是「裁剪过的 DOM」，省掉大量表现型节点</td></tr>
+          <tr><td><b>Shadow DOM</b></td><td>组件内部的一块封闭子树，外面的选择器穿不进去</td><td>让「遍历整棵树」这件事失效</td></tr>
+          <tr><td><b>token</b></td><td>模型读文本的最小单位，约等于 0.75 个英文单词或 1–1.5 个汉字</td><td>解析成本的实际计价单位</td></tr>
+          <tr><td><b>grounding</b></td><td>把「点那个搜索框」这句话，落到屏幕上具体某个坐标</td><td>视觉路线的核心难点</td></tr>
+          <tr><td><b>Set-of-Mark</b></td><td>在截图上给每个可交互元素画框并编号，让模型用编号回答</td><td>把「输出坐标」变成「输出编号」，难度骤降</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 02 DOM 直读 ================= -->
+<section class="sec" id="s2">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">02</div><h2>路线一：把 DOM 裁干净，直接塞给模型</h2></div>
+    <p class="lede">最朴素也最常用的路线：<strong>不训练任何模型，只做文本工程</strong>。把 HTML 剥到只剩语义骨架，转成 Markdown 或紧凑的标签行，再交给 LLM。它的上限由裁剪策略决定，下限由模型的长上下文能力决定。</p>
+
+    <h3><span class="idx">2.1</span>四步裁剪，顺序不能乱</h3>
+    <pre><code><span class="c"># 1. 先删「永远不该进 prompt」的东西</span>
+remove: &lt;script&gt; &lt;style&gt; &lt;noscript&gt; &lt;svg&gt; &lt;iframe&gt; &lt;!-- 注释 --&gt;
+remove: display:none / visibility:hidden / aria-hidden="true" 的子树
+
+<span class="c"># 2. 再删属性，只留「语义 + 定位」需要的</span>
+keep:   href, src, alt, role, aria-*, type, name, placeholder, value
+drop:   class, id, style, data-*, 事件绑定, 内联 SVG 的 path
+
+<span class="c"># 3. 压掉结构噪声</span>
+merge:  连续的同标签兄弟（&lt;li&gt;×200 → &lt;li&gt;×200（已折叠））
+drop:   只包一层、无属性的 div / span（unwrap）
+keep:   深度信息（缩进即深度，比写 &lt;/div&gt; 便宜）
+
+<span class="c"># 4. 转表示</span>
+→ Markdown（标题/列表/表格/链接）
+→ 或「标签行」：div&gt;p&gt;text
+→ 或「元素表」：id | role | name | 坐标</code></pre>
+    <p><b>为什么顺序不能乱</b>：先删 script/style 再删属性，是因为 <code>&lt;script&gt;</code> 里往往嵌着大段 JSON 和 base64，先按属性过滤会把它们留下来；反过来先删属性再删 script，中间的中间态会大得没法处理。这是纯工程细节，但踩过的人都知道差别有多大。</p>
+
+    <h3><span class="idx">2.2</span>实测：token 到底能压到多少</h3>
+    <p>拿本报告库里的两个真实页面跑了一遍裁剪流水线，统计字符数并按「汉字 1.5 字符/token、其余 4 字符/token」估算 token（<b>估算值，非分词器实测</b>）：</p>
+
+    <div class="bars rv">
+      <div class="bar-row hi"><div class="nm">原始 HTML</div><div class="track"><div class="fill" data-w="100"></div></div><div class="val">25,473</div></div>
+      <div class="bar-row"><div class="nm">去 script/style/注释</div><div class="track"><div class="fill" data-w="88"></div></div><div class="val">22,315</div></div>
+      <div class="bar-row"><div class="nm">再去属性</div><div class="track"><div class="fill" data-w="65"></div></div><div class="val">16,523</div></div>
+      <div class="bar-row"><div class="nm">转 Markdown 式文本</div><div class="track"><div class="fill" data-w="41"></div></div><div class="val">10,350</div></div>
+      <div class="bar-row dim"><div class="nm">仅标签序列</div><div class="track"><div class="fill" data-w="7"></div></div><div class="val">1,708</div></div>
+    </div>
+    <div class="scale"><div></div><div class="r"><span>0</span><span>相对原始 HTML 的 token 占比</span><span>100%</span></div><div></div></div>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>阶段</th><th>html-structure-signature.html</th><th>index.html（卡片列表页）</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>原始 HTML</td><td>25,473 tok</td><td>2,217 tok</td><td>—</td></tr>
+          <tr><td>去 script/style/注释</td><td>22,315（87.6%）</td><td>904（40.8%）</td><td>报告页几乎没脚本，只省 12%</td></tr>
+          <tr><td>再去属性</td><td>16,523（64.9%）</td><td>575（25.9%）</td><td>class/style 是第二大头</td></tr>
+          <tr><td>转 Markdown 式文本</td><td>10,350（40.6%）</td><td>216（9.7%）</td><td>标签全丢，只剩内容 + 层级</td></tr>
+          <tr><td>仅标签序列</td><td>1,708（6.7%）</td><td>65（2.9%）</td><td>结构指纹用，不能给模型读内容</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="note rv">
+      <b>这组数字最反直觉的地方</b>　去掉 script/style 只省了 12%，因为这份报告的大头不是脚本，而是 <b>9 张内联 SVG</b>——占原始字符的 34.7%，其中大量是 <code>&lt;text&gt;</code> 坐标和 <code>&lt;rect&gt;</code> 属性。真实站点上更常见的大头是：内联 SVG 图标、<code>__NEXT_DATA__</code> 这类内嵌 JSON、base64 图片、以及被隐藏但没删的弹窗。所以裁剪的第一优先级应该是<b>「按体积排序，先删最大的」</b>，而不是「按标签类型删」。
+    </div>
+
+    <h3><span class="idx">2.3</span>HTML → Markdown 的取舍</h3>
+    <div class="grid g2">
+      <div class="mini rv">
+        <div class="h">赚到什么</div>
+        <p>token 再降一半以上；模型对 Markdown 的先验极强，几乎不用教；链接和表格能保留结构；人也能读，调试方便。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">丢掉什么</div>
+        <p>坐标没了 → 没法点；<code>role</code>/<code>aria-*</code> 没了 → 分不清「按钮」和「链接」；表单的 <code>name</code>/<code>value</code> 容易丢；嵌套层级被压平。</p>
+      </div>
+    </div>
+    <p>所以 Markdown 化适合<b>「读」</b>（总结、抽取、问答），不适合<b>「操作」</b>（点击、填表）。要操作就得保留元素的可定位信息，这就引出了下一条路线。</p>
+
+    <h3><span class="idx">2.4</span>token 预算怎么控</h3>
+    <ul>
+      <li><b>视口优先</b>：只给当前视口内的元素，滚动时增量更新。省 60–90%，代价是模型看不见「下面还有什么」，容易漏掉需要滚动的操作。</li>
+      <li><b>交互元素优先</b>：只给 <code>a / button / input / select / textarea / [role=button]</code>，正文用摘要代替。适合 Agent 操作，不适合内容抽取。</li>
+      <li><b>分层摘要</b>：先给「页面大纲」（标题层级 + 区块标题），模型需要哪块再展开哪块。多一次往返，但总 token 最省。</li>
+      <li><b>历史压缩</b>：多步任务里，前几步的完整 DOM 只留「做了什么 + 页面变成什么样」的一句话，不重复塞整棵树。</li>
+    </ul>
+    <p><b>代表实现</b>：browser-use 一类工具把可见可交互元素打上 <code>data-*</code> 编号，只把这些元素连同文本一起给模型，模型输出编号而不是坐标 <span class="tag t-test">工程实践</span>。这类「元素表 + 编号」的做法在 2025 年基本成了 Agent 框架的默认姿势。</p>
+  </div>
+</section>
+
+<!-- ================= 03 可访问性树 ================= -->
+<section class="sec" id="s3">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">03</div><h2>路线二：可访问性树，一份「已经裁好的 DOM」</h2></div>
+    <p class="lede">可访问性树（accessibility tree）是浏览器给读屏软件准备的另一棵树。<strong>它天生只保留「有角色、有名字、能操作」的节点</strong>——这恰好就是 Agent 需要的那部分。</p>
+
+    <h3><span class="idx">3.1</span>为什么它比原始 DOM 更适合 Agent</h3>
+    <p>浏览器在构建可访问性树时会做三件对 Agent 极有价值的事：</p>
+    <ol>
+      <li><b>丢掉表现型节点</b>：纯布局的 <code>div</code>/<code>span</code> 不进树，树的节点数常常只有 DOM 的几分之一。</li>
+      <li><b>算出「可访问名」</b>：一个只有图标的按钮，DOM 里可能什么都没有，但可访问名会从 <code>aria-label</code>、<code>title</code>、内部文本里合成出来。这正是模型判断「这个按钮干什么」的依据。</li>
+      <li><b>带上状态</b>：<code>checked</code>、<code>disabled</code>、<code>expanded</code>、<code>selected</code>、<code>level</code> 这些状态直接写在节点上，不用模型自己从 class 名猜。</li>
+    </ol>
+
+    <p>Playwright 把它做成了 YAML 快照，格式是 <code>- role "name" [attr=value]</code>，缩进表示层级 <span class="tag t-paper">官方文档</span>：</p>
+    <pre><code>- navigation "主导航":
+  - link "首页"
+  - link "报告库"
+- main:
+  - heading "前沿网页解析方法" [level=1]
+  - text: 2020 年前后，「网页解析」指的是……
+  - list:
+    - listitem: DOM 蒸馏
+    - listitem: 可访问性树
+  - button "订阅" [disabled]
+  - textbox "搜索报告" [placeholder="输入关键词"]</code></pre>
+    <p>这份 YAML 的信息密度很高：层级、角色、名字、状态全在，而 <code>div</code>、<code>class</code>、<code>style</code> 一个都没有。模型读完就知道「有个禁用的订阅按钮」和「有个搜索框」，不需要任何额外解释。</p>
+
+    <figure class="rv">
+      <svg viewBox="0 0 880 330" role="img" aria-label="DOM 树与可访问性树对照">
+        <text x="0" y="14" font-size="10.5" fill="#71767f" font-weight="600">原始 DOM（1765 个元素）</text>
+        <text x="470" y="14" font-size="10.5" fill="#71767f" font-weight="600">可访问性树（只留语义节点）</text>
+
+        <g font-size="10" font-family="ui-monospace,Menlo,monospace">
+          <text x="0" y="42" fill="#3b4048">body</text>
+          <text x="14" y="60" fill="#9aa0a8">div.layout</text>
+          <text x="28" y="78" fill="#9aa0a8">div.sidebar</text>
+          <text x="42" y="96" fill="#b9c4c2">div.spacer</text>
+          <text x="42" y="114" fill="#3b4048">nav</text>
+          <text x="56" y="132" fill="#3b4048">a href="/"</text>
+          <text x="28" y="150" fill="#9aa0a8">div.content</text>
+          <text x="42" y="168" fill="#3b4048">h1</text>
+          <text x="42" y="186" fill="#9aa0a8">div.wrap</text>
+          <text x="56" y="204" fill="#9aa0a8">div.text</text>
+          <text x="70" y="222" fill="#3b4048">p</text>
+          <text x="42" y="240" fill="#9aa0a8">div.btn-box</text>
+          <text x="56" y="258" fill="#3b4048">button.disabled</text>
+          <text x="42" y="276" fill="#9aa0a8">div.form</text>
+          <text x="56" y="294" fill="#3b4048">input[type=text]</text>
+        </g>
+
+        <line x1="440" y1="30" x2="440" y2="310" stroke="#e3dfd6"/>
+
+        <g font-size="10" font-family="ui-monospace,Menlo,monospace">
+          <text x="470" y="42" fill="#1f5f5b">navigation "主导航"</text>
+          <text x="484" y="60" fill="#3b4048">link "首页"</text>
+          <text x="470" y="86" fill="#1f5f5b">main</text>
+          <text x="484" y="104" fill="#3b4048">heading "前沿网页解析方法" [level=1]</text>
+          <text x="484" y="122" fill="#3b4048">text: 2020 年前后……</text>
+          <text x="484" y="140" fill="#3b4048">list</text>
+          <text x="498" y="158" fill="#71767f">listitem: DOM 蒸馏</text>
+          <text x="498" y="176" fill="#71767f">listitem: 可访问性树</text>
+          <text x="484" y="194" fill="#3b4048">button "订阅" [disabled]</text>
+          <text x="484" y="212" fill="#3b4048">textbox "搜索报告"</text>
+        </g>
+
+        <g font-size="9.5">
+          <text x="0" y="322" fill="#a9502c">灰掉的是被可访问性树丢掉的节点：纯布局 div、spacer、包装层</text>
+          <text x="470" y="322" fill="#1f5f5b">留下的每个节点都带 role + name + 状态</text>
+        </g>
+        <line x1="0" y1="78" x2="0" y2="96" stroke="#a9502c" stroke-dasharray="2 2"/>
+      </svg>
+      <figcaption>图 2　同一块页面，两棵树。左边灰色节点在可访问性树里直接消失——省下的正是模型读不懂也没用的那部分。</figcaption>
+    </figure>
+
+    <h3><span class="idx">3.2</span>信息密度与语义完整性的权衡</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>维度</th><th>原始 DOM</th><th>可访问性树</th></tr></thead>
+        <tbody>
+          <tr><td>节点数</td><td>全部元素，含纯布局</td><td>只含语义/可交互节点，通常少一个量级</td></tr>
+          <tr><td>语义</td><td>靠 class 名和标签猜</td><td>role + 可访问名 + 状态，直接可读</td></tr>
+          <tr><td>坐标</td><td>无（要额外算 boundingRect）</td><td>无</td></tr>
+          <tr><td>canvas / 自定义控件</td><td>有节点但无内容</td><td><b>整块消失</b>，连壳都不剩</td></tr>
+          <tr><td>Shadow DOM</td><td>默认穿不进去</td><td>浏览器已展开，通常能看到</td></tr>
+          <tr><td>视觉样式</td><td>有 class/style（但不可靠）</td><td>完全没有</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="note rv">
+      <b>最大的坑：可访问性树会「安静地」丢东西。</b>一个 <code>&lt;div onclick="..."&gt;</code> 做的假按钮，如果没有 <code>role="button"</code>，在可访问性树里就是个普通文本节点——模型看得见字，但不知道能点。反过来，canvas 里画的整个图表、用背景图做的图标按钮，在树里彻底不存在。所以用可访问性树的工程实践里，几乎都会<b>额外补一条规则</b>：把「有 click 监听 / cursor:pointer / tabindex」的元素也塞进快照，哪怕它没有 role。
+    </div>
+
+    <p><b>代表实现</b>：Playwright 的 <code>ariaSnapshot()</code> 输出上面那种 YAML；Playwright MCP、Chrome DevTools MCP 一类工具把它作为「给模型的页面状态」的默认格式 <span class="tag t-test">工程实践</span>。这也是目前 Agent 框架里最主流的默认解——不是因为它最准，而是因为它在「够用」和「便宜」之间位置最好。</p>
+  </div>
+</section>
+
+<!-- ================= 04 视觉路线 ================= -->
+<section class="sec" id="s4">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">04</div><h2>路线三：不看 DOM，只看截图</h2></div>
+    <p class="lede">既然模型本来就能看图，那就别费劲把页面转成文本了——<strong>直接给截图</strong>。这条路线的价值不在「更准」，而在「DOM 里根本没有的东西，截图里有」。</p>
+
+    <h3><span class="idx">4.1</span>纯视觉的三个台阶</h3>
+    <div class="grid g3">
+      <div class="mini rv">
+        <div class="h">① 裸截图</div>
+        <p>模型直接看图输出坐标。问题很明显：让模型数像素点，精度极差，而且不同分辨率下完全不可复用。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">② Set-of-Mark</div>
+        <p>先在图上把候选区域框出来、编号，模型只回答「点 7 号」。把回归问题变成分类问题，精度立刻上一个台阶。微软 2023-10 提出 <span class="tag t-paper">论文</span></p>
+      </div>
+      <div class="mini rv">
+        <div class="h">③ 检测 + 描述</div>
+        <p>不只框位置，还给每个框配一句「这是个搜索图标」。模型拿到的是「带语义的编号列表 + 图」，点得准也知道点的是什么。</p>
+      </div>
+    </div>
+
+    <figure class="rv">
+      <svg viewBox="0 0 880 330" role="img" aria-label="Set-of-Mark 标注示意">
+        <rect x="30" y="24" width="380" height="270" fill="#fff" stroke="#d5d0c4"/>
+        <rect x="30" y="24" width="380" height="34" fill="#f3f1ea" stroke="#e3dfd6"/>
+        <circle cx="50" cy="41" r="6" fill="#dcd8cd"/>
+        <rect x="70" y="34" width="120" height="14" rx="7" fill="#e8e5dc"/>
+        <rect x="330" y="34" width="60" height="14" rx="7" fill="#e8e5dc"/>
+
+        <rect x="48" y="76" width="344" height="70" fill="#f7f6f2" stroke="#e8e5dc"/>
+        <rect x="60" y="88" width="150" height="10" fill="#dcd8cd"/>
+        <rect x="60" y="106" width="240" height="7" fill="#eae7de"/>
+        <rect x="60" y="120" width="200" height="7" fill="#eae7de"/>
+
+        <rect x="48" y="160" width="160" height="60" fill="#f7f6f2" stroke="#e8e5dc"/>
+        <rect x="58" y="170" width="90" height="8" fill="#dcd8cd"/>
+        <rect x="58" y="186" width="120" height="6" fill="#eae7de"/>
+
+        <rect x="232" y="160" width="160" height="60" fill="#f7f6f2" stroke="#e8e5dc"/>
+        <rect x="242" y="170" width="90" height="8" fill="#dcd8cd"/>
+        <rect x="242" y="186" width="120" height="6" fill="#eae7de"/>
+
+        <rect x="48" y="236" width="100" height="26" rx="3" fill="#1f5f5b" opacity=".18" stroke="#1f5f5b"/>
+        <rect x="160" y="236" width="100" height="26" rx="3" fill="#fff" stroke="#cfcabd"/>
+
+        <g font-size="10" font-weight="700">
+          <rect x="64" y="28" width="18" height="15" fill="#a9502c"/><text x="68" y="39" fill="#fff">1</text>
+          <rect x="322" y="28" width="18" height="15" fill="#a9502c"/><text x="326" y="39" fill="#fff">2</text>
+          <rect x="40" y="70" width="18" height="15" fill="#a9502c"/><text x="44" y="81" fill="#fff">3</text>
+          <rect x="40" y="154" width="18" height="15" fill="#a9502c"/><text x="44" y="165" fill="#fff">4</text>
+          <rect x="224" y="154" width="18" height="15" fill="#a9502c"/><text x="228" y="165" fill="#fff">5</text>
+          <rect x="40" y="230" width="18" height="15" fill="#a9502c"/><text x="44" y="241" fill="#fff">6</text>
+          <rect x="152" y="230" width="18" height="15" fill="#a9502c"/><text x="156" y="241" fill="#fff">7</text>
+        </g>
+
+        <text x="30" y="312" font-size="9.5" fill="#9aa0a8">截图 + 编号框：模型只回答编号，不回答坐标</text>
+
+        <rect x="440" y="24" width="410" height="270" fill="#fbfaf6" stroke="#e3dfd6"/>
+        <text x="456" y="46" font-size="10.5" fill="#3b4048" font-weight="600">送给模型的「元素表」</text>
+        <g font-size="10" font-family="ui-monospace,Menlo,monospace">
+          <text x="456" y="70" fill="#3b4048">[1] button  菜单</text>
+          <text x="456" y="90" fill="#3b4048">[2] button  账户</text>
+          <text x="456" y="110" fill="#3b4048">[3] region  推荐位（含 2 个链接）</text>
+          <text x="456" y="130" fill="#3b4048">[4] link    「前沿网页解析」</text>
+          <text x="456" y="150" fill="#3b4048">[5] link    「HTML 结构签名」</text>
+          <text x="456" y="170" fill="#1f5f5b" font-weight="600">[6] button  「开始阅读」（主按钮）</text>
+          <text x="456" y="190" fill="#3b4048">[7] button  「收藏」</text>
+        </g>
+        <line x1="456" y1="204" x2="834" y2="204" stroke="#e3dfd6"/>
+        <text x="456" y="224" font-size="10" fill="#71767f">模型输出：</text>
+        <text x="456" y="244" font-size="10.5" font-family="ui-monospace,Menlo,monospace" fill="#a9502c">click(6)</text>
+        <text x="456" y="266" font-size="9.5" fill="#9aa0a8">→ 执行层按编号查回真实坐标</text>
+      </svg>
+      <figcaption>图 3　Set-of-Mark 的核心：把「输出一个坐标」换成「输出一个编号」。编号到坐标的映射由执行层负责，模型不需要知道像素。</figcaption>
+    </figure>
+
+    <h3><span class="idx">4.2</span>代表工作：OmniParser</h3>
+    <p>微软 2024-10 开源的 OmniParser 是这条路线目前最常被引用的实现，两阶段 <span class="tag t-paper">论文/官方页</span>：</p>
+    <ul>
+      <li><b>可交互区域检测模型</b>：在截图上框出「看起来能点」的区域。训练集 6.7 万张截图，边界框是从 DOM 树导出来的——<b>注意这个细节：它用 DOM 来监督视觉</b>，本质是「把 DOM 的知识蒸馏进一个纯视觉模型」。</li>
+      <li><b>图标描述模型</b>：给每个框配一句语义描述（约 7000 对图标-描述数据），解决「这个图标是搜索还是设置」。</li>
+    </ul>
+    <p>官方页给出的结论：在 ScreenSpot 上显著提升 GPT-4V 的定位能力；在 Mind2Web 和 AITW 上，<b>只用截图输入就超过了需要额外信息的 GPT-4V 基线</b>；对 Phi-3.5-V、Llama-3.2-V 这类小模型同样有增益 <span class="tag t-paper">官方页</span>。V2 版本 2025-02 发布，官方口径是延迟较前代下降约 60% <span class="tag t-media">二手转述</span>。</p>
+    <p>这个「用 DOM 监督视觉」的做法值得单独说一句：它说明视觉路线和 DOM 路线不是对立的——<b>训练时用 DOM 当老师，推理时就不需要 DOM 了</b>。这是绕开 Shadow DOM、iframe、反爬检测的一条现实路径。</p>
+
+    <h3><span class="idx">4.3</span>视觉 vs DOM：各自死在哪</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>场景</th><th>DOM 路线</th><th>视觉路线</th><th>谁赢</th></tr></thead>
+        <tbody>
+          <tr><td>标准表单（input/select）</td><td>字段名、类型、当前值全有</td><td>看得出是输入框，看不出 name 和已填值</td><td><b>DOM</b></td></tr>
+          <tr><td>canvas 图表 / 画板</td><td>一个空 canvas 节点</td><td>能看见内容，但读不出精确数值</td><td><b>视觉</b>（且只能定性）</td></tr>
+          <tr><td>图标按钮（无文字）</td><td>要靠 aria-label，没有就抓瞎</td><td>靠图标语义模型，通常能认</td><td><b>视觉</b></td></tr>
+          <tr><td>长列表 / 无限滚动</td><td>一次给全，token 爆掉</td><td>只给视口，天然分页</td><td><b>视觉</b></td></tr>
+          <tr><td>被遮挡的浮层、下拉菜单</td><td>节点在，但不知道是否可见</td><td>看见什么就是什么</td><td><b>视觉</b></td></tr>
+          <tr><td>精确文本（价格、编号、日期）</td><td>原文精确</td><td>OCR 可能错一位</td><td><b>DOM</b></td></tr>
+          <tr><td>Shadow DOM 组件</td><td>默认穿不进去</td><td>渲染结果一样看得见</td><td><b>视觉</b></td></tr>
+          <tr><td>同形不同义的控件</td><td>靠属性区分，可靠</td><td>两个一模一样的图标，分不清</td><td><b>DOM</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>这张表解释了为什么 2025 年之后主流框架都在往<b>混合</b>走：两者的失效场景几乎不重叠，而这正是「融合」有价值的前提。</p>
+
+    <div class="note rv">
+      <b>视觉路线真正的成本不在推理，在分辨率。</b>一张 1920×1080 的截图按常见视觉编码大约要 1000–1500 个视觉 token，比一份裁剪后的可访问性树还贵；而且为了看清小字，往往要放大或分块，成本再翻倍。所以「视觉更便宜」这个直觉是错的——<b>视觉省的是工程复杂度，不是 token</b>。
+    </div>
+  </div>
+</section>
+
+<!-- ================= 05 混合 ================= -->
+<section class="sec" id="s5">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">05</div><h2>路线四：混合——DOM 给语义，截图给位置</h2></div>
+    <p class="lede">当前工程上最稳的做法：<strong>两路各取所长，在「元素」这个粒度上对齐</strong>。DOM 提供 role/name/属性，截图提供「它到底长什么样、在不在视口里、有没有被遮住」。</p>
+
+    <h3><span class="idx">5.1</span>对齐的三种做法</h3>
+    <div class="grid g3">
+      <div class="mini rv">
+        <div class="h">① 坐标对齐</div>
+        <p>对每个候选元素取 <code>getBoundingClientRect()</code>，在截图上按坐标画框。最简单，但滚动、fixed 定位、transform 之后容易错位。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">② 注入编号</div>
+        <p>直接往 DOM 里插 <code>data-agent-id</code>，同时把编号画在截图上。两边用同一个编号，天然对齐，不用算坐标。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">③ 视觉检测 + DOM 匹配</div>
+        <p>先跑检测模型得到框，再拿框去 DOM 里找 IoU 最大的元素。适合 DOM 拿不全（iframe、跨域组件）的场景。</p>
+      </div>
+    </div>
+
+    <figure class="rv">
+      <svg viewBox="0 0 880 300" role="img" aria-label="混合解析流水线">
+        <rect x="0" y="30" width="150" height="54" fill="#eef4f2" stroke="#cfdedb"/>
+        <text x="75" y="54" font-size="11" text-anchor="middle" fill="#1f5f5b" font-weight="600">渲染后的页面</text>
+        <text x="75" y="72" font-size="9.5" text-anchor="middle" fill="#71767f">DOM + 截图</text>
+
+        <line x1="150" y1="57" x2="196" y2="57" stroke="#cfcabd" marker-end="url(#ar)"/>
+        <defs><marker id="ar" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#cfcabd"/></marker></defs>
+
+        <rect x="200" y="0" width="180" height="52" fill="#fff" stroke="#e3dfd6"/>
+        <text x="290" y="22" font-size="10.5" text-anchor="middle" fill="#3b4048" font-weight="600">① 可访问性树</text>
+        <text x="290" y="38" font-size="9.5" text-anchor="middle" fill="#71767f">role + name + 状态</text>
+
+        <rect x="200" y="62" width="180" height="52" fill="#fff" stroke="#e3dfd6"/>
+        <text x="290" y="84" font-size="10.5" text-anchor="middle" fill="#3b4048" font-weight="600">② 截图</text>
+        <text x="290" y="100" font-size="9.5" text-anchor="middle" fill="#71767f">视口内真实渲染</text>
+
+        <line x1="380" y1="26" x2="426" y2="48" stroke="#cfcabd" marker-end="url(#ar)"/>
+        <line x1="380" y1="88" x2="426" y2="66" stroke="#cfcabd" marker-end="url(#ar)"/>
+
+        <rect x="430" y="26" width="180" height="62" fill="#f6e9e2" stroke="#e8cfc2"/>
+        <text x="520" y="48" font-size="10.5" text-anchor="middle" fill="#a9502c" font-weight="600">③ 元素对齐</text>
+        <text x="520" y="64" font-size="9.5" text-anchor="middle" fill="#71767f">注入编号 / 算 IoU</text>
+        <text x="520" y="79" font-size="9.5" text-anchor="middle" fill="#71767f">过滤不可见、被遮挡</text>
+
+        <line x1="610" y1="57" x2="656" y2="57" stroke="#cfcabd" marker-end="url(#ar)"/>
+
+        <rect x="660" y="20" width="200" height="74" fill="#fff" stroke="#1f5f5b"/>
+        <text x="760" y="42" font-size="10.5" text-anchor="middle" fill="#1f5f5b" font-weight="600">④ 联合输入</text>
+        <text x="760" y="58" font-size="9.5" text-anchor="middle" fill="#71767f">截图 + 带编号的元素表</text>
+        <text x="760" y="74" font-size="9.5" text-anchor="middle" fill="#71767f">+ 任务指令</text>
+        <text x="760" y="88" font-size="9" text-anchor="middle" fill="#9aa0a8">模型输出：click(6) / type(3, "…")</text>
+
+        <rect x="660" y="110" width="200" height="34" fill="#fbfaf6" stroke="#e3dfd6"/>
+        <text x="760" y="131" font-size="9.5" text-anchor="middle" fill="#71767f">执行层按编号查回真实元素</text>
+        <line x1="760" y1="94" x2="760" y2="110" stroke="#cfcabd" marker-end="url(#ar)"/>
+
+        <rect x="0" y="150" width="878" height="60" fill="#eef4f2" stroke="#cfdedb"/>
+        <text x="16" y="172" font-size="10.5" fill="#1f5f5b" font-weight="600">为什么必须「过滤不可见」：DOM 里躺着一堆 display:none 的弹窗、隐藏的下拉、离屏的广告位。</text>
+        <text x="16" y="192" font-size="10" fill="#3b4048">模型如果看到它们就会去点，点了没反应，然后陷入重试循环——这是 Agent 卡死最常见的原因之一。</text>
+
+        <rect x="0" y="224" width="878" height="56" fill="#fbfaf6" stroke="#e3dfd6"/>
+        <text x="16" y="246" font-size="10.5" fill="#3b4048" font-weight="600">代价：两路都要跑，单步延迟从「一次 DOM 序列化」变成「渲染 + 截图 + 检测 + 对齐」。</text>
+        <text x="16" y="266" font-size="10" fill="#71767f">工程上的常见折中：默认走可访问性树，只在「点不动 / 找不到元素 / 页面是 canvas」时才升级到截图。</text>
+      </svg>
+      <figcaption>图 4　混合路线的四步。真正的价值在第三步的「过滤」——把 DOM 里存在但人看不见的东西剔掉。</figcaption>
+    </figure>
+
+    <h3><span class="idx">5.2</span>为什么「编号」比「坐标」好</h3>
+    <ul>
+      <li><b>可校验</b>：模型说 <code>click(6)</code>，执行层能立刻判断 6 号存不存在、可不可点、在不在视口。坐标没法校验，点空了只能重试。</li>
+      <li><b>可复现</b>：同一页面重新渲染，编号不变，坐标可能变。回归测试好写得多。</li>
+      <li><b>省 token</b>：编号是 1–3 个 token，坐标是 4 个数字（约 8–12 token），而且模型输出坐标的准确率明显更低。</li>
+      <li><b>可解释</b>：日志里写「点了 6 号：开始阅读」，比写「点了 (412, 736)」有用得多。</li>
+    </ul>
+    <p>这也是为什么 2025 年几乎所有 Agent 框架——browser-use、Playwright MCP、各家浏览器插件——都收敛到了「编号元素表 + 截图」这个形态。它不是某个论文的结论，而是<b>工程上试出来的公约数</b> <span class="tag t-test">工程实践</span>。</p>
+  </div>
+</section>
+
+<!-- ================= 06 预训练表示 ================= -->
+<section class="sec" id="s6">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">06</div><h2>路线五：给 DOM 做预训练——一条已经退潮的路</h2></div>
+    <p class="lede">2021–2022 年有一批工作专门为 HTML 设计预训练目标：把标签当词、把 XPath 当位置编码，让模型「懂 DOM」。这条路在 2024 年之后基本被通用多模态模型挤掉了，但它的思路还留在今天的工程里。</p>
+
+    <h3><span class="idx">6.1</span>它们当年想解决什么</h3>
+    <p>通用语言模型看 HTML 有两个先天缺陷：<b>看不懂标签</b>（<code>&lt;div&gt;</code> 和 <code>&lt;td&gt;</code> 在它眼里都是怪词），<b>看不见结构</b>（缩进和嵌套在纯文本里丢了）。MarkupLM（2021-10）的做法是把 markup 当骨干，文本和标签联合预训练，让模型学到「这个文本在 <code>&lt;h1&gt;</code> 里还是在 <code>&lt;footer&gt;</code> 里」 <span class="tag t-paper">论文摘要</span>。同期还有 DOM-LM 一类工作，把 DOM 树的结构信息编进预训练目标。</p>
+
+    <h3><span class="idx">6.2</span>为什么退潮了</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>原因</th><th>具体表现</th></tr></thead>
+        <tbody>
+          <tr><td>通用模型变强了</td><td>现在的 LLM 读缩进化的标签行基本不出错，「不懂标签」这个问题自己消失了</td></tr>
+          <tr><td>多模态直接绕过去了</td><td>截图 + 视觉编码不需要任何 HTML 先验，还顺带解决了 Shadow DOM</td></tr>
+          <tr><td>维护成本高</td><td>DOM 预训练模型要跟着浏览器规范更新，通用模型不用</td></tr>
+          <tr><td>收益被工程手段吃掉</td><td>「保留层级缩进 + 只留语义标签」这种裁剪策略，能拿到大部分收益，成本几乎为零</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>所以现在的定位很清楚：<b>DOM 预训练不再是「解析」环节的选项</b>。它留下的遗产是两条工程共识——层级必须显式表达（缩进或路径），标签必须保留（不能只给文本）。这两条今天写在几乎所有裁剪器里。</p>
+
+    <div class="note rv">
+      <b>一句话结论</b>　如果你在 2026 年要做一个网页解析系统，不要考虑训一个 DOM 编码器。把同样的精力花在「裁剪策略 + 元素编号 + 失败兜底」上，回报高一个数量级。
+    </div>
+  </div>
+</section>
+
+<!-- ================= 07 Web Agent ================= -->
+<section class="sec" id="s7">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">07</div><h2>路线六：端到端 Web Agent，以及「解析」退化成了什么</h2></div>
+    <p class="lede">当模型能自己决定「看哪里、点哪里」，「解析」就不再是一个独立模块，而变成了 Agent 循环里的一个动作：<strong>每一步现取现用，用完就扔</strong>。</p>
+
+    <h3><span class="idx">7.1</span>从「一次解析」到「每步解析」</h3>
+    <figure class="rv">
+      <svg viewBox="0 0 880 250" role="img" aria-label="解析在流水线中的位置变化">
+        <text x="0" y="14" font-size="10.5" fill="#71767f" font-weight="600">旧流水线：解析是一次性的、离线的</text>
+        <rect x="0" y="26" width="130" height="40" fill="#fff" stroke="#e3dfd6"/>
+        <text x="65" y="51" font-size="10.5" text-anchor="middle" fill="#3b4048">抓 HTML</text>
+        <line x1="130" y1="46" x2="166" y2="46" stroke="#cfcabd" marker-end="url(#ar2)"/>
+        <defs><marker id="ar2" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#cfcabd"/></marker></defs>
+        <rect x="170" y="26" width="150" height="40" fill="#eef4f2" stroke="#cfdedb"/>
+        <text x="245" y="51" font-size="10.5" text-anchor="middle" fill="#1f5f5b" font-weight="600">解析（规则/模型）</text>
+        <line x1="320" y1="46" x2="356" y2="46" stroke="#cfcabd" marker-end="url(#ar2)"/>
+        <rect x="360" y="26" width="130" height="40" fill="#fff" stroke="#e3dfd6"/>
+        <text x="425" y="51" font-size="10.5" text-anchor="middle" fill="#3b4048">结构化字段</text>
+        <line x1="490" y1="46" x2="526" y2="46" stroke="#cfcabd" marker-end="url(#ar2)"/>
+        <rect x="530" y="26" width="130" height="40" fill="#fff" stroke="#e3dfd6"/>
+        <text x="595" y="51" font-size="10.5" text-anchor="middle" fill="#3b4048">入库 / 分析</text>
+        <text x="690" y="51" font-size="9.5" fill="#9aa0a8">解析质量决定一切，错了没法补救</text>
+
+        <line x1="0" y1="92" x2="878" y2="92" stroke="#e3dfd6"/>
+
+        <text x="0" y="116" font-size="10.5" fill="#71767f" font-weight="600">Agent 流水线：解析是每步一次的、在线的、可重来的</text>
+        <rect x="0" y="128" width="110" height="40" fill="#fff" stroke="#e3dfd6"/>
+        <text x="55" y="153" font-size="10.5" text-anchor="middle" fill="#3b4048">任务指令</text>
+        <line x1="110" y1="148" x2="146" y2="148" stroke="#cfcabd" marker-end="url(#ar2)"/>
+        <rect x="150" y="128" width="150" height="40" fill="#eef4f2" stroke="#cfdedb"/>
+        <text x="225" y="147" font-size="10.5" text-anchor="middle" fill="#1f5f5b" font-weight="600">取当前页面状态</text>
+        <text x="225" y="161" font-size="9" text-anchor="middle" fill="#71767f">a11y 树 / 截图 / 编号表</text>
+        <line x1="300" y1="148" x2="336" y2="148" stroke="#cfcabd" marker-end="url(#ar2)"/>
+        <rect x="340" y="128" width="120" height="40" fill="#fff" stroke="#3b4048"/>
+        <text x="400" y="153" font-size="10.5" text-anchor="middle" fill="#3b4048" font-weight="600">模型决策</text>
+        <line x1="460" y1="148" x2="496" y2="148" stroke="#cfcabd" marker-end="url(#ar2)"/>
+        <rect x="500" y="128" width="110" height="40" fill="#fff" stroke="#e3dfd6"/>
+        <text x="555" y="153" font-size="10.5" text-anchor="middle" fill="#3b4048">执行动作</text>
+        <line x1="610" y1="148" x2="646" y2="148" stroke="#cfcabd" marker-end="url(#ar2)"/>
+        <rect x="650" y="128" width="110" height="40" fill="#fff" stroke="#e3dfd6"/>
+        <text x="705" y="153" font-size="10.5" text-anchor="middle" fill="#3b4048">页面变化</text>
+
+        <path d="M705,168 L705,196 L225,196 L225,172" fill="none" stroke="#a9502c" stroke-dasharray="4 3" marker-end="url(#ar3)"/>
+        <defs><marker id="ar3" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#a9502c"/></marker></defs>
+        <text x="430" y="212" font-size="9.5" fill="#a9502c">回到第一步：重新取状态（上一帧的解析结果直接丢掉）</text>
+
+        <text x="0" y="240" font-size="9.5" fill="#9aa0a8">解析从「一个必须做对的模块」变成「一个每步都要重做的动作」，错了下一步还能纠正</text>
+      </svg>
+      <figcaption>图 5　解析的位置变了。旧流水线里解析是瓶颈，Agent 流水线里解析是耗材。</figcaption>
+    </figure>
+
+    <h3><span class="idx">7.2</span>benchmark 现状：数字要小心读</h3>
+    <div class="bars rv">
+      <div class="bar-row"><div class="nm">OSWorld · Operator</div><div class="track"><div class="fill" data-w="38"></div></div><div class="val">38.1%</div></div>
+      <div class="bar-row dim"><div class="nm">OSWorld · 人类</div><div class="track"><div class="fill" data-w="72"></div></div><div class="val">72.4%</div></div>
+      <div class="bar-row"><div class="nm">WebArena · Operator</div><div class="track"><div class="fill" data-w="58"></div></div><div class="val">58.1%</div></div>
+      <div class="bar-row dim"><div class="nm">WebArena · 人类</div><div class="track"><div class="fill" data-w="78"></div></div><div class="val">78.2%</div></div>
+      <div class="bar-row"><div class="nm">WebVoyager · Operator</div><div class="track"><div class="fill" data-w="87"></div></div><div class="val">87%</div></div>
+      <div class="bar-row"><div class="nm">WebVoyager · 原论文自测</div><div class="track"><div class="fill" data-w="59"></div></div><div class="val">59.1%</div></div>
+    </div>
+    <div class="scale"><div></div><div class="r"><span>0</span><span>任务成功率</span><span>100%</span></div><div></div></div>
+
+    <div class="note rv">
+      <b>这两组 WebVoyager 数字不能直接比。</b>59.1% 是 WebVoyager 论文里它自己那个 LMM agent 的成绩（15 个热门网站的真实任务，自动评测用 GPT-4V，与人工判断一致率 85.3%）<span class="tag t-paper">论文</span>；87% 是 OpenAI 在 Operator 发布时给出的成绩 <span class="tag t-media">厂商宣称</span>。中间隔了一年多、模型换了几代、评测口径也可能不同。<b>benchmark 数字只在同一份评测脚本下可比</b>，跨来源比较基本没有意义。
+    </div>
+
+    <p><b>benchmark 本身也在被质疑</b>：WebArena 是自建站点，环境干净、无验证码、无弹窗；真实网页有 cookie 同意条、A/B 测试、登录墙、反爬。<b>在 WebArena 上 58% 和在真实电商站上 58% 是两回事</b>，这是目前这条路线最大的可信度问题 <span class="tag t-media">社区共识</span>。</p>
+
+    <h3><span class="idx">7.3</span>「解析」在 Agent 里退化成了什么</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>旧角色</th><th>新角色</th><th>含义</th></tr></thead>
+        <tbody>
+          <tr><td>抽取正文的算法</td><td>取状态的函数</td><td>不追求一次抽全，追求「这一步够用」</td></tr>
+          <tr><td>需要覆盖所有页面类型</td><td>只需要覆盖「当前这一步」</td><td>失败可以重试，不用为长尾写规则</td></tr>
+          <tr><td>输出结构化字段</td><td>输出「可操作的元素集合」</td><td>字段是任务结束才需要的，中间过程不需要</td></tr>
+          <tr><td>准确率是核心指标</td><td>延迟和 token 是核心指标</td><td>每步都跑，成本乘以步数</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>这个转变有一个直接后果：<b>「解析器」这个组件正在消失</b>。它被拆成了两个更小的东西——一个「取状态」的工具函数（几十行），和一个「决定看什么」的策略（在 prompt 里）。</p>
+  </div>
+</section>
+
+<!-- ================= 08 结构化抽取 ================= -->
+<section class="sec" id="s8">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">08</div><h2>路线七：把「抽取」变成「填表」</h2></div>
+    <p class="lede">如果你要的不是「操作网页」而是「从网页里拿字段」，那么 2024 年之后的主流做法已经很简单：<strong>给模型一个 schema，让它填</strong>。真正的工作量不在模型，在 schema 和校验。</p>
+
+    <h3><span class="idx">8.1</span>schema-guided 抽取的三层约束</h3>
+    <figure class="rv">
+      <svg viewBox="0 0 880 250" role="img" aria-label="schema 引导抽取与约束解码">
+        <rect x="0" y="20" width="180" height="70" fill="#fff" stroke="#e3dfd6"/>
+        <text x="90" y="42" font-size="10.5" text-anchor="middle" fill="#3b4048" font-weight="600">页面（裁剪后）</text>
+        <text x="90" y="60" font-size="9.5" text-anchor="middle" fill="#71767f">Markdown / 标签行</text>
+        <text x="90" y="76" font-size="9.5" text-anchor="middle" fill="#71767f">约 1–10k token</text>
+
+        <rect x="0" y="110" width="180" height="80" fill="#eef4f2" stroke="#cfdedb"/>
+        <text x="90" y="132" font-size="10.5" text-anchor="middle" fill="#1f5f5b" font-weight="600">JSON Schema</text>
+        <text x="90" y="150" font-size="9" text-anchor="middle" fill="#71767f">字段名 + 类型 + 枚举</text>
+        <text x="90" y="166" font-size="9" text-anchor="middle" fill="#71767f">required / 可空</text>
+        <text x="90" y="182" font-size="9" text-anchor="middle" fill="#71767f">每字段一句说明</text>
+
+        <line x1="180" y1="55" x2="226" y2="90" stroke="#cfcabd" marker-end="url(#ar4)"/>
+        <line x1="180" y1="150" x2="226" y2="118" stroke="#cfcabd" marker-end="url(#ar4)"/>
+        <defs><marker id="ar4" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#cfcabd"/></marker></defs>
+
+        <rect x="230" y="76" width="150" height="60" fill="#fff" stroke="#3b4048"/>
+        <text x="305" y="98" font-size="10.5" text-anchor="middle" fill="#3b4048" font-weight="600">LLM</text>
+        <text x="305" y="116" font-size="9.5" text-anchor="middle" fill="#71767f">约束解码 / 工具调用</text>
+
+        <line x1="380" y1="106" x2="426" y2="106" stroke="#cfcabd" marker-end="url(#ar4)"/>
+
+        <rect x="430" y="70" width="170" height="72" fill="#fbfaf6" stroke="#e3dfd6"/>
+        <text x="515" y="90" font-size="10" text-anchor="middle" fill="#3b4048" font-weight="600">候选 JSON</text>
+        <text x="515" y="108" font-size="9" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" fill="#71767f">{"price": 1299,</text>
+        <text x="515" y="122" font-size="9" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" fill="#71767f"> "stock": "有货"}</text>
+        <text x="515" y="136" font-size="9" text-anchor="middle" fill="#9aa0a8">语法必然合法</text>
+
+        <line x1="600" y1="106" x2="646" y2="106" stroke="#cfcabd" marker-end="url(#ar4)"/>
+
+        <rect x="650" y="56" width="220" height="100" fill="#f6e9e2" stroke="#e8cfc2"/>
+        <text x="760" y="76" font-size="10.5" text-anchor="middle" fill="#a9502c" font-weight="600">校验与兜底（真正的活）</text>
+        <text x="664" y="96" font-size="9.5" fill="#3b4048">· 数值范围 / 单位换算</text>
+        <text x="664" y="112" font-size="9.5" fill="#3b4048">· 原文回查（字段值是否在页面出现）</text>
+        <text x="664" y="128" font-size="9.5" fill="#3b4048">· 缺失字段 → 二次提问 or 标记 null</text>
+        <text x="664" y="144" font-size="9.5" fill="#3b4048">· 冲突字段 → 取多数字段来源</text>
+
+        <rect x="0" y="206" width="878" height="34" fill="#eef4f2" stroke="#cfdedb"/>
+        <text x="16" y="228" font-size="10" fill="#1f5f5b">约束解码只保证「格式对」，不保证「内容对」——把格式正确当成事实正确，是这类系统最常见的翻车方式。</text>
+      </svg>
+      <figcaption>图 6　schema 引导抽取。模型只负责填，正确性靠 schema + 校验兜。</figcaption>
+    </figure>
+
+    <h3><span class="idx">8.2</span>三个层次的约束，效果差很多</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>层次</th><th>做法</th><th>解决了什么</th><th>没解决什么</th></tr></thead>
+        <tbody>
+          <tr><td><b>提示层</b></td><td>在 prompt 里贴 schema + 示例</td><td>格式大体对，零成本</td><td>偶发漏字段、类型错、多输出解释文字</td></tr>
+          <tr><td><b>解码层</b></td><td>约束解码（constrained decoding），按 schema 屏蔽非法 token</td><td>输出必然能被 JSON 解析，字段名不会拼错</td><td>值可以是幻觉；枚举外的值会被强行映射</td></tr>
+          <tr><td><b>校验层</b></td><td>字段值回查原文、数值范围、单位、交叉验证</td><td>能挡住大部分幻觉</td><td>需要额外一次比对，成本上升</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><b>工程上最值钱的是第三层</b>，而它跟模型无关。一个常见做法：每个抽出来的字符串字段，去裁剪后的页面文本里做一次子串或模糊匹配，命中率低于阈值就标 <code>null</code> 而不是硬填。<b>宁可缺，不要错</b>——下游能处理缺失，处理不了错误。</p>
+
+    <h3><span class="idx">8.3</span>什么时候别用 LLM</h3>
+    <ul>
+      <li><b>结构极其稳定的站</b>：一个站、一种模板、每天抓。写一次 XPath 比调 prompt 便宜一百倍，而且零延迟、零幻觉。</li>
+      <li><b>字段是纯数值且要精确</b>：价格、库存、编号。LLM 读数字出错率不高但也不是零，规则抽取是 100%。</li>
+      <li><b>量大到 token 成本无法接受</b>：百万页 × 每次 5k token，账单会先于效果出问题。</li>
+    </ul>
+    <p>反过来说，LLM 抽取真正不可替代的场景是：<b>模板多、变化快、字段语义要靠上下文判断</b>。比如「这个价格是原价还是折后价」「这条评论是好评还是差评」——这类判断规则写不出来。</p>
+  </div>
+</section>
+
+<!-- ================= 09 新动向 ================= -->
+<section class="sec" id="s9">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">09</div><h2>2025–2026：网页开始主动「喂」给 Agent</h2></div>
+    <p class="lede">前面七条路线都在解决同一个问题：<strong>怎么从给人看的页面里，抠出给机器用的信息</strong>。2025 年出现了一个方向性的变化——让网页自己声明「我能提供什么」。</p>
+
+    <h3><span class="idx">9.1</span>WebMCP：网页注册自己的工具</h3>
+    <p>思路很直接：与其让 Agent 猜「这个搜索框是干什么的」，不如让页面用一行代码告诉它。提案中的形态有两种 <span class="tag t-media">二手转述（自媒体，未见规范原文）</span>：</p>
+    <pre><code><span class="c">// 命令式：脚本注册一个工具</span>
+document.modelContext.registerTool({
+  name: "search_reports",
+  description: "按关键词搜索报告库",
+  inputSchema: { type: "object", properties: { q: { type: "string" } } },
+  execute: async ({ q }) =&gt; { /* 返回结果给模型 */ }
+});
+
+<span class="c">// 声明式：给表单加两个属性，它就成了工具</span>
+&lt;form toolname="subscribe" tooldescription="订阅周报"&gt;
+  &lt;input name="email" required&gt;
+&lt;/form&gt;</code></pre>
+    <p>按转述，Chrome 从 149 起以 origin trial 提供，本地可用 flag 打开；<code>document.modelContext</code> 只在 HTTPS 下存在，受 <code>tools</code> 权限策略约束（跨源 iframe 需要显式 <code>allow="tools"</code>）；表单提交事件新增 <code>agentInvoked</code> 标记，让页面知道「这次是 Agent 点的」 <span class="tag t-media">二手转述</span>。<b>Firefox 和 Safari 未见表态</b>——这意味着短期内它只在一个浏览器里可用，工程上不能作为唯一路径。</p>
+
+    <div class="note rv">
+      <b>如果 WebMCP 真的落地，前面七条路线会怎样？</b>　不会消失，但会退居二线：<b>有工具声明的页面走工具调用，没有的才走解析</b>。这跟今天「有 API 用 API，没 API 才爬页面」是同一个逻辑。所以短期内最务实的判断是：<b>把它当加速通道，不当主路径</b>。
+    </div>
+
+    <h3><span class="idx">9.2</span>浏览器原生 Agent 与 MCP 化的网页访问</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>动向</th><th>时间</th><th>形态</th><th>对「解析」的影响</th></tr></thead>
+        <tbody>
+          <tr><td>浏览器内建 Agent</td><td>2025-08 起</td><td>Claude for Chrome 以 research preview 向约 1000 名用户开放 <span class="tag t-media">厂商宣称</span></td><td>Agent 在浏览器进程内，能直接读渲染后的树，不用外部抓取</td></tr>
+          <tr><td>MCP 化的浏览器控制</td><td>2025</td><td>Playwright MCP、Chrome DevTools MCP 把「取快照 / 点击 / 输入」暴露成标准工具</td><td>解析变成一次工具调用，格式由工具定（多为 a11y 树）</td></tr>
+          <tr><td>Agent 专用浏览器</td><td>2025–2026</td><td>browser-use 一类框架 + 专用浏览器（YC W25，2025-03 融资 1700 万美元）<span class="tag t-media">媒体转述</span></td><td>框架内置裁剪与编号，用户不碰解析</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><b>安全是这条线绕不过去的问题</b>：Claude for Chrome 的发布说明里明确提示 prompt injection 风险——网页上的一段文字可能被模型当成指令执行。这不是模型能力问题，是<b>架构问题</b>：只要「页面内容」和「指令」进同一个上下文，就存在这个攻击面。工程上的缓解手段是权限分级（只读 / 需确认 / 禁止）和关键操作二次确认，而不是指望模型自己识别。</p>
+
+    <h3><span class="idx">9.3</span>llms.txt 一类「给机器看的页面」</h3>
+    <p>另一条思路是在站点根目录放一份 <code>llms.txt</code>，用 Markdown 列出「本站有哪些内容、每篇讲什么、原文在哪」，让模型不必解析 HTML 就能理解站点结构。它更像 sitemap 的语义版，落地程度远低于 WebMCP，目前主要是内容站和文档站在试 <span class="tag t-media">社区实践</span>。</p>
+    <p>这三件事的共同点是：<b>把「解析」的成本从客户端转移到服务端</b>。页面作者最清楚自己的结构，让他声明一次，比让每个 Agent 各猜一遍便宜得多。这是 2025 年之后最值得关注的方向性变化。</p>
+  </div>
+</section>
+
+<!-- ================= 10 横向对比 ================= -->
+<section class="sec" id="s10">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">10</div><h2>横向对比：五个维度上的真实差距</h2></div>
+    <p class="lede">下面这张表是全文的收敛点。<b>评分是本文的判断，不是论文结论</b>——它来自各路线代表实现的公开描述加上本文的实测，用来做选型参考，不当作客观指标。</p>
+
+    <div class="tbl-wrap rv">
+      <table class="hm">
+        <thead><tr><th>路线</th><th>语义保真度</th><th>token 成本</th><th>动态页面适应性</th><th>工程复杂度</th><th>可解释性</th></tr></thead>
+        <tbody>
+          <tr><td><b>DOM 裁剪 + Markdown</b></td><td class="s4">中高</td><td class="s5">低</td><td class="s2">弱</td><td class="s5">低</td><td class="s4">高</td></tr>
+          <tr><td><b>可访问性树</b></td><td class="s5">高</td><td class="s4">较低</td><td class="s4">中高</td><td class="s4">中</td><td class="s5">最高</td></tr>
+          <tr><td><b>纯视觉（截图 + 检测）</b></td><td class="s3">中</td><td class="s2">高</td><td class="s5">强</td><td class="s3">中</td><td class="s3">中</td></tr>
+          <tr><td><b>混合（树 + 图 + 编号）</b></td><td class="s5">高</td><td class="s3">中</td><td class="s5">强</td><td class="s1">高</td><td class="s4">高</td></tr>
+          <tr><td><b>DOM 预训练表示</b></td><td class="s4">中高</td><td class="s5">低</td><td class="s3">中</td><td class="s1">很高</td><td class="s2">低</td></tr>
+          <tr><td><b>端到端 Agent</b></td><td class="s3">中</td><td class="s2">高</td><td class="s5">强</td><td class="s4">中</td><td class="s2">低</td></tr>
+          <tr><td><b>schema 引导抽取</b></td><td class="s4">中高</td><td class="s4">较低</td><td class="s3">中</td><td class="s4">中</td><td class="s5">最高</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="scale"><div></div><div class="r"><span>差</span><span>颜色越深表示该维度表现越好（本文判断）</span><span>好</span></div><div></div></div>
+
+    <h3><span class="idx">10.1</span>怎么读这张表</h3>
+    <ul>
+      <li><b>没有全绿的路线</b>。混合路线在三个维度上最强，但工程复杂度是最高的——这就是为什么大多数团队先上可访问性树，撑不住了才做混合。</li>
+      <li><b>「token 成本」和「语义保真度」基本是反向的</b>。唯一例外是 schema 引导抽取：它把页面裁得最狠（只留和 schema 相关的部分），但语义损失由 schema 本身补回来了。</li>
+      <li><b>「可解释性」这一列值得单独看</b>。可访问性树和 schema 抽取最高，因为它们的输出是人能直接读的文本；视觉和端到端 Agent 最低，因为「模型为什么点这里」很难复盘。</li>
+    </ul>
+
+    <h3><span class="idx">10.2</span>成本量级（估算）</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>路线</th><th>单页 token（估）</th><th>单页延迟（估）</th><th>备注</th></tr></thead>
+        <tbody>
+          <tr><td>DOM 裁剪 + Markdown</td><td>1k–10k</td><td>50–200 ms</td><td>纯字符串处理，无模型</td></tr>
+          <tr><td>可访问性树</td><td>0.5k–5k</td><td>100–400 ms</td><td>要等渲染完成</td></tr>
+          <tr><td>纯视觉</td><td>1k–3k（视觉 token）</td><td>300 ms–2 s</td><td>含截图 + 检测模型推理</td></tr>
+          <tr><td>混合</td><td>2k–8k</td><td>0.5–3 s</td><td>两路都跑，再对齐</td></tr>
+          <tr><td>端到端 Agent（单步）</td><td>3k–15k</td><td>1–5 s</td><td>乘以步数才是总成本</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small">以上为量级估算，随页面复杂度、模型、硬件差异很大，<b>不要当基准数用</b>。</p>
+  </div>
+</section>
+
+<!-- ================= 11 工程建议 ================= -->
+<section class="sec" id="s11">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">11</div><h2>工程建议：按场景选，别按热度选</h2></div>
+    <p class="lede">三条典型场景，三套完全不同的答案。选错的代价不是「效果差一点」，而是「架构要重写」。</p>
+
+    <h3><span class="idx">11.1</span>三个场景的推荐配置</h3>
+    <div class="grid g3">
+      <div class="mini rv">
+        <div class="h">一次性抽取</div>
+        <p><b>DOM 裁剪 → Markdown → schema 抽取</b>。不上浏览器、不跑视觉。校验层必做：字段回查原文。</p>
+        <p style="margin-top:8px;color:#a9502c">成本最低，准确率够用。适合爬虫批处理、内容归档。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">长期 Agent 操作</div>
+        <p><b>可访问性树 + 元素编号</b>为默认，<b>截图</b>作兜底（点不动时升级）。关键操作二次确认。</p>
+        <p style="margin-top:8px;color:#a9502c">工程复杂度可控，是 2025 年的公约数。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">大规模监控</div>
+        <p><b>结构签名先筛，再对候选做抽取</b>。用上一份报告那套 SimHash/MinHash 把「页面没变」的挡掉，只对变了的跑 LLM。</p>
+        <p style="margin-top:8px;color:#a9502c">token 成本能降一到两个数量级。</p>
+      </div>
+    </div>
+
+    <h3><span class="idx">11.2</span>token 成本估算怎么做</h3>
+    <pre><code><span class="c"># 单页成本（粗算）</span>
+cost_page = tokens_page × price_in + tokens_out × price_out
+
+<span class="c"># 全量成本</span>
+cost_total = N_pages × cost_page
+
+<span class="c"># 加一层去重后的成本（推荐）</span>
+cost_total = N_pages × cost_page × (1 - dedup_rate)
+<span class="c"># dedup_rate 通常 0.7–0.95：绝大多数页面是「没变的」或「同模板的」</span>
+
+<span class="c"># 真实项目里最先爆的往往不是模型账单，是浏览器渲染的机器成本</span>
+<span class="c"># 一个 headless Chrome 实例约占 200–500 MB 内存，并发受此限制</span></code></pre>
+    <p>一个容易忽略的点：<b>渲染成本常常高于推理成本</b>。如果目标页面是静态 HTML，别为了「统一架构」硬上 headless 浏览器——直接 HTTP 抓取 + 裁剪，能省掉整个渲染层。</p>
+
+    <h3><span class="idx">11.3</span>失败模式与兜底</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>失败模式</th><th>表现</th><th>兜底策略</th></tr></thead>
+        <tbody>
+          <tr><td>元素找不到</td><td>模型说点 6 号，6 号不存在</td><td>重新取状态；连续两次失败则降级到截图 + 检测</td></tr>
+          <tr><td>点了没反应</td><td>页面无变化，Agent 重试循环</td><td>检测「状态哈希未变」→ 换策略或上报人工</td></tr>
+          <tr><td>被弹窗挡住</td><td>cookie 同意、登录墙、广告浮层</td><td>先跑一遍「关闭浮层」的固定动作，再取状态</td></tr>
+          <tr><td>内容在 canvas / iframe 里</td><td>树里是空的</td><td>降级到视觉；iframe 需单独进 frame 上下文</td></tr>
+          <tr><td>反爬拦截</td><td>返回验证码页、空壳页</td><td>识别特征页 → 停止重试，避免越试越封</td></tr>
+          <tr><td>prompt injection</td><td>页面文字里藏着指令</td><td>权限分级 + 关键操作确认；不把页面文本当系统指令</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="note rv">
+      <b>传统方法不是废了，是降级成了兜底。</b>XPath / CSS 选择器在今天仍然是最便宜、最确定、零延迟的抽取方式。合理的架构是三层：<b>规则能覆盖的走规则（快且准）→ 覆盖不了的走 LLM 抽取（慢但泛化）→ 连页面都拿不到的走浏览器 + 视觉</b>。把规则层直接删掉、全量上 LLM，是最常见的过度设计。
+    </div>
+
+    <h3><span class="idx">11.4</span>一句话选型</h3>
+    <div class="pills">
+      <span>要读不要点 → DOM 裁剪</span>
+      <span>要点要稳 → 可访问性树 + 编号</span>
+      <span>DOM 拿不到 → 视觉</span>
+      <span>两者都要 → 混合</span>
+      <span>要字段不要过程 → schema 抽取</span>
+      <span>站很固定 → 回到 XPath</span>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 12 来源 ================= -->
+<section class="sec" id="s12">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">12</div><h2>参考来源与证据说明</h2></div>
+    <p class="lede">这份报告的证据强度不均衡，下面按等级分开列。凡标「二手转述」的，都是没有取到一手原文、只有媒体或社区转述的数字，引用时请自行打折。</p>
+
+    <h3><span class="idx">12.1</span>取到一手来源</h3>
+    <ul class="src">
+      <li><span class="d">2024-10</span><span class="t"><b>OmniParser 官方项目页</b>　两阶段架构（可交互区域检测 + 图标描述）、检测集 6.7 万张截图（边界框由 DOM 树导出）、描述集 7k 对、ScreenSpot 提升与 Mind2Web/AITW 上「仅截图即超 GPT-4V 基线」。<span class="who">论文/官方页</span><br><a href="https://microsoft.github.io/OmniParser/">microsoft.github.io/OmniParser</a></span></li>
+      <li><span class="d">2024-01</span><span class="t"><b>WebVoyager</b>　15 个真实网站的端到端 web agent benchmark，成功率 59.1%，自动评测（GPT-4V）与人工判断一致率 85.3%。<span class="who">论文</span><br><a href="https://arxiv.org/abs/2401.13919">arxiv.org/abs/2401.13919</a></span></li>
+      <li><span class="d">2021-10</span><span class="t"><b>MarkupLM</b>　以 markup 为骨干联合预训练文本与标记，面向布局不固定的文档理解，优于强基线。摘要未提 XPath embedding，也未标 venue。<span class="who">论文摘要</span><br><a href="https://arxiv.org/abs/2110.08518">arxiv.org/abs/2110.08518</a></span></li>
+      <li><span class="d">持续更新</span><span class="t"><b>Playwright · ARIA snapshots</b>　可访问性树的 YAML 表示，节点格式 <code>- role "name" [attr=value]</code>，属性含 checked / disabled / expanded / level / pressed / selected，缩进表嵌套。<span class="who">官方文档</span><br><a href="https://playwright.dev/docs/aria-snapshots">playwright.dev/docs/aria-snapshots</a></span></li>
+      <li><span class="d">2023-10</span><span class="t"><b>Set-of-Mark Prompting</b>　在图上对候选区域做标记后让多模态模型指认，显著提升 grounding 能力。<span class="who">论文主页</span><br><a href="https://som-gpt4v.github.io/">som-gpt4v.github.io</a></span></li>
+    </ul>
+
+    <h3><span class="idx">12.2</span>二手转述（未取一手原文）</h3>
+    <ul class="src">
+      <li><span class="d">2025-01</span><span class="t"><b>OpenAI Operator / CUA</b>　OSWorld 38.1%（人类 72.4%）、WebArena 58.1%（人类 78.2%）、WebVoyager 87%。均为厂商发布口径，评测脚本未公开核对。</span></li>
+      <li><span class="d">2025-02</span><span class="t"><b>OmniParser V2</b>　延迟较前代下降约 60%，支持多家模型。官方页无此数据，来自媒体转述。</span></li>
+      <li><span class="d">2025-08</span><span class="t"><b>Claude for Chrome</b>　research preview，约 1000 名用户，发布说明含 prompt injection 风险提示。</span></li>
+      <li><span class="d">2025-09</span><span class="t"><b>Mano（明略科技）</b>　宣称 OSWorld-Verified 40.1%（均值 41.6±0.7%）、Mind2Web SOTA，三阶段 SFT + Offline RL + Online RL。厂商宣称，未见独立复现。</span></li>
+      <li><span class="d">2025–2026</span><span class="t"><b>WebMCP</b>　Chrome 149 起 origin trial、<code>registerTool()</code>、<code>toolname</code>/<code>tooldescription</code>、<code>agentInvoked</code>/<code>respondWith()</code>、HTTPS 与 <code>tools</code> 权限策略等细节，均来自自媒体转述；W3C 社区组草案只定义了 <code>document.modelContext</code> 与 <code>registerTool()</code>，未定义表单属性。Firefox/Safari 未表态。</span></li>
+      <li><span class="d">2025-03</span><span class="t"><b>browser-use</b>　YC W25，种子轮 1700 万美元（Felicis 领投），Manus 在用。媒体转述。</span></li>
+    </ul>
+
+    <h3><span class="idx">12.3</span>本文实测（方法与局限）</h3>
+    <p>第 2.2 节的 token 数据是本文用本报告库里的真实页面跑出来的：<b>字符数按「汉字 ÷1.5 + 其余 ÷4」估算 token</b>，不是分词器实测（沙箱内无法下载 BPE 词表）。样本只有两个页面，且都是 SVG 密集的静态报告页，<b>不代表典型 SPA</b>。结论「去 script/style 只省 12%」只对这份样本成立；真实站点上这个比例通常更高。</p>
+
+    <h3><span class="idx">12.4</span>没写进来的东西</h3>
+    <ul>
+      <li>「OpenAI 于 2026-08 关停 ChatGPT Atlas」——只有一篇媒体报道，无法交叉验证，未写入。</li>
+      <li>Mind2Web 2、WebArena 原论文、SeeAct 原论文的一手数据——检索通道取不到原文，相关表述已降级或省略。</li>
+      <li>各商业产品的内部实现（如某家如何裁剪 DOM）——均为推测，未写入。</li>
+    </ul>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="inner">
+    <div>
+      <div class="fb">前沿网页解析方法</div>
+      <p>2024–2026：从「抽取正文」到「喂给 Agent」的路线迁移。</p>
+    </div>
+    <div>
+      <div class="fh">阅读顺序</div>
+      <p>1.2 四个约束 → 3.1 可访问性树 → 5.2 为什么用编号 → 10 对比表 → 11.1 选型</p>
+    </div>
+    <div>
+      <div class="fh">证据说明</div>
+      <p>论文结论 / 厂商宣称 / 工程实测 / 二手转述 / 本文推测 五级标注，未取原文者已注明。</p>
+    </div>
+  </div>
+</footer>
+
+</div>
+
+<script>
+(function(){
+  var bar = document.getElementById('progress');
+  var links = Array.prototype.slice.call(document.querySelectorAll('.rail nav a'));
+  var secs = links.map(function(a){ return document.querySelector(a.getAttribute('href')); });
+  function onScroll(){
+    var h = document.documentElement;
+    var p = h.scrollTop / (h.scrollHeight - h.clientHeight || 1);
+    bar.style.width = (p * 100) + '%';
+    var idx = 0;
+    for (var i = 0; i < secs.length; i++) {
+      if (secs[i] && secs[i].getBoundingClientRect().top <= 120) idx = i;
+    }
+    links.forEach(function(a, i){ a.classList.toggle('on', i === idx); });
+  }
+  document.addEventListener('scroll', onScroll, {passive: true});
+  onScroll();
+
+  var io = new IntersectionObserver(function(es){
+    es.forEach(function(e){
+      if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+    });
+  }, {threshold: 0.12});
+  document.querySelectorAll('.rv').forEach(function(el){ io.observe(el); });
+
+  var bo = new IntersectionObserver(function(es){
+    es.forEach(function(e){
+      if (e.isIntersecting) {
+        var f = e.target.querySelector('.fill');
+        if (f) f.style.width = (f.getAttribute('data-w') || 0) + '%';
+        bo.unobserve(e.target);
+      }
+    });
+  }, {threshold: 0.25});
+  document.querySelectorAll('.bars').forEach(function(el){ bo.observe(el); });
+})();
+</script>
+</body>
+</html>

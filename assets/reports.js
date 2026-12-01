@@ -24,6 +24,23 @@ window.SITE_DATA = {
       "featured": true
     },
     {
+      "id": "modern-web-parsing",
+      "title": "前沿网页解析方法",
+      "subtitle": "从抽取正文到喂给 Agent：2024–2026 的路线迁移",
+      "summary": "网页解析的目标已经从「把正文捞出来」变成「把页面压成模型能读、能点、算得起 token 的东西」。报告只讲近两年的路线：DOM 裁剪与 HTML→Markdown 的 token 漏斗（含三份真实页面的实测压缩比）、可访问性树为什么比原始 DOM 更适合 Agent、截图加 Set-of-Mark 与 OmniParser 的视觉路线、DOM 与视觉坐标对齐的混合路线、DOM 预训练表示为何退潮、端到端 Web Agent 里解析退化成什么角色、schema 引导抽取的三层约束，以及 WebMCP、浏览器原生 Agent、llms.txt 这些 2025 年后的新动向。附五维对比表、成本量级估算、失败模式兜底与选型建议。",
+      "date": "2026-12-01",
+      "tags": [
+        "网页解析",
+        "Web Agent",
+        "多模态",
+        "DOM",
+        "可访问性树"
+      ],
+      "file": "reports/modern-web-parsing.html",
+      "badge": "可视化",
+      "featured": true
+    },
+    {
       "id": "jev-decision-models",
       "title": "Jev 类决策模型技术调研",
       "subtitle": "从接口契约到训练流水线",
