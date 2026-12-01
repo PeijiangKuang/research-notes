@@ -1,0 +1,1328 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jev 类决策模型技术调研 · 从接口契约到训练流水线</title>
+<style>
+:root{
+  --ink:#15171b;
+  --ink-2:#3b4048;
+  --muted:#71767f;
+  --faint:#9aa0a8;
+  --paper:#f6f5f1;
+  --card:#ffffff;
+  --line:#e3dfd6;
+  --line-2:#eeebe4;
+  --teal:#1f5f5b;
+  --teal-soft:#e6efed;
+  --terra:#a9502c;
+  --terra-soft:#f6e9e2;
+  --indigo:#3b4a78;
+  --indigo-soft:#e8eaf2;
+  --gold:#a8862c;
+  --gold-soft:#f5efdd;
+  --serif:"Noto Serif SC","Songti SC","Source Han Serif SC",Georgia,serif;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","MiSans","Noto Sans SC","Helvetica Neue",Arial,sans-serif;
+  --mono:"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{
+  background:var(--paper);
+  color:var(--ink);
+  font-family:var(--sans);
+  font-size:16px;
+  line-height:1.75;
+  -webkit-font-smoothing:antialiased;
+  letter-spacing:.01em;
+}
+::selection{background:#d8e6e2}
+a{color:inherit;text-decoration:none}
+
+/* ---------- progress ---------- */
+#progress{position:fixed;top:0;left:0;height:2px;background:var(--teal);width:0;z-index:100;transition:width .1s linear}
+
+/* ---------- rail ---------- */
+.rail{
+  position:fixed;left:0;top:0;height:100vh;width:212px;
+  padding:44px 22px 30px 30px;
+  border-right:1px solid var(--line);
+  display:none;flex-direction:column;justify-content:space-between;
+  background:linear-gradient(180deg,#f9f8f4,#f6f5f1);
+  z-index:50;
+}
+.rail .brand{font-family:var(--serif);font-size:15px;letter-spacing:.06em;color:var(--ink);line-height:1.5}
+.rail .brand span{display:block;font-family:var(--sans);font-size:10.5px;letter-spacing:.18em;color:var(--faint);margin-top:6px;text-transform:uppercase}
+.rail nav{margin-top:38px;display:flex;flex-direction:column;gap:2px}
+.rail nav a{
+  font-size:12.5px;color:var(--muted);padding:7px 0 7px 14px;position:relative;
+  border-left:1px solid var(--line);transition:color .2s,border-color .2s;
+}
+.rail nav a::before{content:"";position:absolute;left:-2.5px;top:50%;width:4px;height:4px;border-radius:50%;background:var(--line);transform:translateY(-50%);transition:background .2s}
+.rail nav a:hover{color:var(--ink)}
+.rail nav a.on{color:var(--teal);border-color:var(--teal);font-weight:600}
+.rail nav a.on::before{background:var(--teal)}
+.rail .foot{font-size:10.5px;color:var(--faint);line-height:1.7;letter-spacing:.04em}
+@media(min-width:1120px){
+  .rail{display:flex}
+  .wrap{margin-left:212px}
+}
+
+/* ---------- layout ---------- */
+.wrap{max-width:100%;}
+.inner{max-width:940px;margin:0 auto;padding:0 26px}
+@media(min-width:1120px){.inner{max-width:880px;margin:0 auto;padding:0 48px}}
+
+/* ---------- hero ---------- */
+.hero{padding:74px 0 0;position:relative;overflow:hidden}
+.hero .kicker{
+  display:inline-flex;align-items:center;gap:9px;
+  font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--teal);
+  border:1px solid #cfdedb;background:#eef4f2;padding:5px 12px;border-radius:2px;
+}
+.hero h1{
+  font-family:var(--serif);font-weight:700;font-size:clamp(30px,4.4vw,46px);
+  line-height:1.22;letter-spacing:-.01em;margin:26px 0 0;
+}
+.hero h1 em{font-style:normal;color:var(--teal)}
+.hero .sub{
+  font-family:var(--serif);font-size:clamp(15px,1.9vw,19px);color:var(--ink-2);
+  margin-top:20px;line-height:1.85;max-width:640px;
+}
+.hero .meta{
+  margin-top:30px;padding-top:18px;border-top:1px solid var(--line);
+  display:flex;flex-wrap:wrap;gap:8px 30px;font-size:12px;color:var(--muted);letter-spacing:.03em;
+}
+.hero .meta b{font-weight:600;color:var(--ink-2)}
+
+/* stat strip */
+.stats{
+  margin-top:44px;display:grid;grid-template-columns:repeat(2,1fr);
+  border-top:1px solid var(--line);border-left:1px solid var(--line);
+}
+@media(min-width:720px){.stats{grid-template-columns:repeat(4,1fr)}}
+.stat{
+  border-right:1px solid var(--line);border-bottom:1px solid var(--line);
+  padding:22px 20px 20px;background:rgba(255,255,255,.5);
+}
+.stat .n{font-family:var(--serif);font-size:30px;line-height:1.1;letter-spacing:-.02em}
+.stat .n small{font-size:14px;font-family:var(--sans);font-weight:500;margin-left:2px;color:var(--ink-2)}
+.stat .l{font-size:11.5px;color:var(--muted);margin-top:9px;line-height:1.6}
+.stat .s{font-size:10px;color:var(--faint);margin-top:6px;letter-spacing:.06em}
+
+/* ---------- section ---------- */
+.sec{padding:76px 0 8px;position:relative}
+.sec-head{display:flex;gap:18px;align-items:flex-start;margin-bottom:8px}
+.sec-num{
+  font-family:var(--serif);font-size:13px;color:var(--teal);letter-spacing:.1em;
+  padding-top:9px;min-width:34px;border-top:1px solid var(--teal);
+}
+.sec-head h2{font-family:var(--serif);font-size:clamp(24px,3.2vw,32px);line-height:1.35;font-weight:700;letter-spacing:-.01em}
+.lede{font-size:15px;color:var(--ink-2);margin:14px 0 0;max-width:700px;line-height:1.95}
+.lede strong{font-weight:600;color:var(--ink);background:linear-gradient(transparent 62%,#dfeae7 62%)}
+h3{font-family:var(--serif);font-size:19px;font-weight:700;margin:44px 0 12px;letter-spacing:.01em}
+h3 .idx{color:var(--faint);font-family:var(--sans);font-size:12px;font-weight:500;margin-right:9px;letter-spacing:.1em}
+h4{font-size:14.5px;font-weight:600;margin:24px 0 8px;color:var(--ink)}
+p{margin:12px 0;color:var(--ink-2);font-size:15px}
+p.tight{margin:8px 0}
+ul,ol{margin:12px 0 12px 20px;color:var(--ink-2);font-size:15px}
+li{margin:7px 0;line-height:1.8}
+li::marker{color:var(--faint)}
+strong{font-weight:600;color:var(--ink)}
+code{font-family:var(--mono);font-size:12.5px;background:#efece4;padding:1.5px 5px;border-radius:2px;color:#5a4a2e}
+
+/* tags */
+.tag{
+  display:inline-block;font-size:10px;letter-spacing:.08em;padding:1px 7px;border-radius:2px;
+  vertical-align:1px;white-space:nowrap;font-weight:600;line-height:1.7;
+}
+.t-vendor{background:var(--terra-soft);color:var(--terra);border:1px solid #ecd5c9}
+.t-paper{background:var(--indigo-soft);color:var(--indigo);border:1px solid #d5daea}
+.t-test{background:var(--teal-soft);color:var(--teal);border:1px solid #cfe0dc}
+.t-media{background:#f0eee9;color:#6d6a62;border:1px solid #e2ded5}
+
+/* cards */
+.card{background:var(--card);border:1px solid var(--line);padding:24px 26px;margin:20px 0}
+.card.flat{background:transparent;border-left:2px solid var(--teal);border-top:none;border-right:none;border-bottom:none;padding:6px 0 6px 20px}
+.grid{display:grid;gap:16px;margin:22px 0}
+.g2{grid-template-columns:1fr}
+.g3{grid-template-columns:1fr}
+@media(min-width:700px){.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}}
+.mini{background:var(--card);border:1px solid var(--line);padding:18px 20px}
+.mini .h{font-size:13px;font-weight:700;letter-spacing:.02em;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mini p{font-size:13px;line-height:1.75;margin:6px 0 0;color:var(--muted)}
+
+/* callout */
+.note{
+  border:1px solid var(--line);background:#fbfaf6;padding:18px 22px;margin:22px 0;
+  font-size:13.5px;line-height:1.85;color:var(--ink-2);position:relative;
+}
+.note::before{content:"注";position:absolute;left:-1px;top:-1px;background:var(--gold-soft);color:var(--gold);font-size:10px;font-weight:700;padding:2px 7px;letter-spacing:.1em}
+.note b{color:var(--ink)}
+
+/* figure */
+figure{margin:28px 0}
+figure svg{display:block;width:100%;height:auto}
+figcaption{font-size:11.5px;color:var(--faint);margin-top:10px;line-height:1.7;letter-spacing:.02em}
+figcaption b{color:var(--muted);font-weight:600}
+
+/* table */
+.tbl-wrap{overflow-x:auto;margin:22px 0;border:1px solid var(--line);background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:12.8px;min-width:560px}
+th,td{padding:11px 14px;text-align:left;border-bottom:1px solid var(--line-2);vertical-align:top;line-height:1.65}
+th:first-child,td:first-child{min-width:118px}
+th{background:#f3f1ea;font-weight:600;font-size:11.5px;letter-spacing:.06em;color:var(--ink-2);white-space:nowrap}
+tr:last-child td{border-bottom:none}
+td b{font-weight:600}
+tbody tr:hover{background:#fbfaf6}
+
+/* code block */
+pre{
+  background:#1c1f24;color:#dfe3e8;padding:18px 20px;overflow-x:auto;margin:18px 0;
+  font-family:var(--mono);font-size:12px;line-height:1.8;border-radius:2px;
+}
+pre .k{color:#8fb8b2}
+pre .s{color:#d9b48a}
+pre .c{color:#6d7681}
+pre .n{color:#c3a6d8}
+
+/* bars */
+.bars{margin:20px 0}
+.bar-row{display:grid;grid-template-columns:132px 1fr 62px;align-items:center;gap:12px;padding:5px 0;font-size:12.5px}
+.bar-row .nm{color:var(--ink-2);text-align:right;line-height:1.4}
+.bar-row .track{height:16px;background:#eeece5;position:relative;overflow:hidden}
+.bar-row .fill{height:100%;width:0;transition:width 1.1s cubic-bezier(.2,.7,.2,1);background:var(--teal)}
+.bar-row .val{font-family:var(--mono);font-size:11.5px;color:var(--ink-2);text-align:right}
+.bar-row.hi .fill{background:var(--terra)}
+.bar-row.dim .fill{background:#b9c4c2}
+@media(max-width:560px){.bar-row{grid-template-columns:96px 1fr 54px;font-size:11.5px}}
+
+.scale{display:grid;grid-template-columns:132px 1fr 62px;gap:12px;font-size:9.5px;color:#b3b8bf;margin:14px 0 -6px}
+.scale .r{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:3px}
+@media(max-width:560px){.scale{grid-template-columns:96px 1fr 54px}}
+
+/* timeline */
+.tl{position:relative;margin:34px 0 10px;padding-left:26px}
+.tl::before{content:"";position:absolute;left:5px;top:6px;bottom:6px;width:1px;background:linear-gradient(180deg,var(--line),#d5d0c4,var(--line))}
+.tl-item{position:relative;padding:0 0 26px}
+.tl-item::before{
+  content:"";position:absolute;left:-25px;top:8px;width:9px;height:9px;border-radius:50%;
+  background:var(--paper);border:1.5px solid var(--faint);
+}
+.tl-item.key::before{background:var(--teal);border-color:var(--teal);box-shadow:0 0 0 4px #e3eeeb}
+.tl-date{font-family:var(--mono);font-size:11px;color:var(--faint);letter-spacing:.06em}
+.tl-t{font-size:14.5px;font-weight:600;margin:2px 0 3px}
+.tl-d{font-size:13px;color:var(--muted);line-height:1.75}
+.tl-item.key .tl-t{color:var(--teal)}
+
+/* pills */
+.pills{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+.pill{font-size:11.5px;padding:4px 11px;border:1px solid var(--line);background:var(--card);color:var(--ink-2);border-radius:20px}
+.pill b{color:var(--teal)}
+
+/* reveal */
+.rv{opacity:0;transform:translateY(14px);transition:opacity .7s ease,transform .7s ease}
+.rv.in{opacity:1;transform:none}
+@media(prefers-reduced-motion:reduce){.rv{opacity:1;transform:none;transition:none}.bar-row .fill{transition:none}}
+
+/* sources */
+.src{list-style:none;margin:20px 0 0;padding:0}
+.src li{
+  display:grid;grid-template-columns:1fr;gap:2px;padding:13px 0;border-bottom:1px solid var(--line-2);
+  font-size:12.5px;line-height:1.7;margin:0;
+}
+@media(min-width:640px){.src li{grid-template-columns:78px 1fr;gap:14px}}
+.src .d{font-family:var(--mono);font-size:10px;white-space:nowrap;color:var(--faint);padding-top:2px}
+.src .t{color:var(--ink-2)}
+.src .t a{color:var(--teal);border-bottom:1px solid #cfe0dc;word-break:break-all}
+.src .t .who{color:var(--faint);font-size:11px;margin-left:6px}
+
+footer{margin-top:70px;padding:34px 0 60px;border-top:1px solid var(--line);font-size:11.5px;color:var(--faint);line-height:1.9}
+footer b{color:var(--muted);font-weight:600}
+</style>
+</head>
+<body>
+<div id="progress"></div>
+
+<aside class="rail">
+  <div>
+    <div class="brand">Jev 类模型<br>技术调研<span>Decision Models · 2026.12</span></div>
+    <nav>
+      <a href="#s0" class="on">摘要</a>
+      <a href="#s1">01 定位与接口</a>
+      <a href="#s2">02 演进时间线</a>
+      <a href="#s3">03 建模解剖</a>
+      <a href="#s4">04 训练数据</a>
+      <a href="#s5">05 训练方法</a>
+      <a href="#s6">06 效果与局限</a>
+      <a href="#s7">07 工程落地</a>
+      <a href="#s8">08 参考来源</a>
+    </nav>
+  </div>
+  <div class="foot">资料截至 2026-12-01<br>厂商宣称 / 论文 / 实测 分列</div>
+</aside>
+
+<div class="wrap">
+
+<header class="hero">
+  <div class="inner">
+    <div class="kicker">技术调研 · System One Decision Models</div>
+    <h1>不写字的那一半：<br><em>Jev 类决策模型</em>是怎么造出来的</h1>
+    <p class="sub">从 2026 年 9 月 TypeSafe 发布 Jev 起，一条与生成式大模型平行的技术支线在三个月内迅速分叉：编码器路线、双系统路线、循环深度路线、视频与音频改造。这份报告拆开它们的接口契约、建模选择、数据配方与真实表现。</p>
+    <div class="meta">
+      <span><b>调研范围</b>　Jev 及 VideoJev / Qwen-Audio-Jev / JEV-27B-VL / Lev / Laya / 书生·明决 等同类与衍生工作</span>
+      <span><b>资料截止</b>　2026-12-01</span>
+      <span><b>证据分级</b>　厂商宣称 · 论文结论 · 社区实测 · 媒体解读</span>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="n">70–500<small>ms</small></div><div class="l">官方端到端延迟区间</div><div class="s">厂商宣称</div></div>
+      <div class="stat"><div class="n">20–200<small>×</small></div><div class="l">相对前沿模型的提速倍数</div><div class="s">厂商宣称</div></div>
+      <div class="stat"><div class="n">3</div><div class="l">Choice / Score / Noul 三类原语</div><div class="s">接口事实</div></div>
+      <div class="stat"><div class="n">64<small>%</small></div><div class="l">自称 80–95% 把握样本的实际正确率</div><div class="s">社区实测 · Banking77</div></div>
+    </div>
+  </div>
+</header>
+
+<main>
+
+<!-- ================= 摘要 ================= -->
+<section class="sec" id="s0">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">00</div><h2>摘要：六个判断</h2></div>
+    <p class="lede">如果把 Jev 当成“更便宜的 GPT”，几乎所有结论都会错。它真正改变的是<strong>模型与代码之间的接口</strong>：输出从一段需要解析的文本，变成一个带校准概率的枚举值。</p>
+
+    <div class="grid g2">
+      <div class="mini rv">
+        <div class="h">① 它是一层接口，不是一个小号大脑</div>
+        <p>Jev 不生成字符串，直接对隐状态打分。类型安全保证的是“形状”——不会吐出选项外的 D；不保证“事实”——仍可能自信地选错。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">② 真正的门槛在底座，不在读出头</div>
+        <p>开源复现证明：编码器 + 一个线性读出头就能复刻输出形式，但零样本泛化差距来自底层 LLM 级语义理解。读出头是工程，底座是资产。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">③ 训练的核心矛盾是“概率从哪来”</div>
+        <p>RLCD 要的是事实概率，蒸馏拿到的是教师概率。复现项目普遍用“真实标签 + 教师分布”混合软标签，这一步决定了校准能不能成立。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">④ 校准是卖点，也是最脆弱的一环</div>
+        <p>实测中，Jev 自报 80–95% 把握的样本实际只有 64% 正确，6.6% 样本的正确标签被赋成零概率。上线前必须用自己的数据重做温度/Platt 校准。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">⑤ 三个月里已经分出了四条技术路线</div>
+        <p>解码器单前向（Jev / APUS）、双向编码器（Laya）、双系统按需推理（JEV-27B-VL）、循环深度（Lev）；多模态侧则靠“决定态 × 候选态”的联合空间统一任务。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">⑥ 它替代的是 if，不是思考</div>
+        <p>适合答案空间已知、判断量大、后果可控的节点；不适合开放式生成、算术计数、多步隐藏推理。业界的共识位置是“Agent 的反射神经”，而非大脑。</p>
+      </div>
+    </div>
+
+    <div class="note">
+      <b>阅读提示：</b>本报告把每条结论标注了来源性质。<span class="tag t-vendor">厂商宣称</span> 指 TypeSafe 或厂商官方口径，未经独立复现；<span class="tag t-paper">论文结论</span> 指技术报告或学术论文中的实验数据；<span class="tag t-test">社区实测</span> 指第三方开发者在自己数据上的测试，样本与任务各异，不可直接横比；<span class="tag t-media">媒体解读</span> 指媒体报道与评论，仅作背景。凡数字冲突处，报告并列给出，不做平均。
+    </div>
+  </div>
+</section>
+
+<!-- ================= 01 定位 ================= -->
+<section class="sec" id="s1">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">01</div><h2>定位：一个带概率的语义逻辑门</h2></div>
+    <p class="lede">TypeSafe 把 Jev 称为首个 “System One Model”，名字取自卡尼曼的快慢系统，也取自杰文斯悖论——单次判断成本暴跌，总判断量爆炸。<strong>它的产品形态不是聊天，而是被代码调用的判定函数。</strong></p>
+
+    <h3><span class="idx">1.1</span>快系统与慢系统的分工</h3>
+    <p>生成式 LLM 的工作方式是“把答案写出来”：即使只需要一个 A，也要逐 token 解码，再解析、校验、容错。Jev 砍掉的正是这一段——把状态读一次，在隐空间直接算出各候选的分数，归一化成概率返回。省掉的不只是 token 费用，还有解析失败导致的整条流水线卡死。</p>
+
+    <figure class="rv">
+      <svg viewBox="0 0 860 300" role="img" aria-label="生成式模型与决策模型的路径对比">
+        <defs>
+          <marker id="ar" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#9aa0a8"/></marker>
+          <marker id="arT" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#1f5f5b"/></marker>
+        </defs>
+        <!-- left: generative -->
+        <text x="0" y="18" font-size="12" font-weight="700" fill="#a9502c" letter-spacing="1">生成式路径（System 2）</text>
+        <rect x="0" y="34" width="120" height="44" fill="#fff" stroke="#e3dfd6"/>
+        <text x="60" y="61" font-size="11.5" text-anchor="middle" fill="#3b4048">状态 + 问题</text>
+        <line x1="120" y1="56" x2="152" y2="56" stroke="#9aa0a8" marker-end="url(#ar)"/>
+        <rect x="152" y="34" width="128" height="44" fill="#fff" stroke="#e3dfd6"/>
+        <text x="216" y="61" font-size="11.5" text-anchor="middle" fill="#3b4048">自回归解码</text>
+        <line x1="280" y1="56" x2="312" y2="56" stroke="#9aa0a8" marker-end="url(#ar)"/>
+        <rect x="312" y="34" width="118" height="44" fill="#fff" stroke="#e3dfd6"/>
+        <text x="371" y="61" font-size="11.5" text-anchor="middle" fill="#3b4048">文本 / JSON</text>
+        <line x1="430" y1="56" x2="462" y2="56" stroke="#9aa0a8" marker-end="url(#ar)"/>
+        <rect x="462" y="34" width="118" height="44" fill="#fff" stroke="#e3dfd6" stroke-dasharray="3 3"/>
+        <text x="521" y="55" font-size="11.5" text-anchor="middle" fill="#3b4048">解析 · 校验</text>
+        <text x="521" y="69" font-size="9.5" text-anchor="middle" fill="#a9502c">失败即中断</text>
+        <line x1="580" y1="56" x2="612" y2="56" stroke="#9aa0a8" marker-end="url(#ar)"/>
+        <rect x="612" y="34" width="118" height="44" fill="#fff" stroke="#e3dfd6"/>
+        <text x="671" y="61" font-size="11.5" text-anchor="middle" fill="#3b4048">业务分支</text>
+        <text x="0" y="100" font-size="10.5" fill="#9aa0a8">逐 token 生成 → 延迟随输出长度线性增长；成本按输出 token 计</text>
+
+        <!-- divider -->
+        <line x1="0" y1="122" x2="860" y2="122" stroke="#e3dfd6"/>
+
+        <!-- right: decision -->
+        <text x="0" y="150" font-size="12" font-weight="700" fill="#1f5f5b" letter-spacing="1">决策式路径（System 1）</text>
+        <rect x="0" y="166" width="120" height="44" fill="#fff" stroke="#cfdedb"/>
+        <text x="60" y="193" font-size="11.5" text-anchor="middle" fill="#3b4048">状态 + 问题</text>
+        <line x1="120" y1="188" x2="152" y2="188" stroke="#1f5f5b" marker-end="url(#arT)"/>
+        <rect x="152" y="166" width="128" height="44" fill="#eef4f2" stroke="#cfdedb"/>
+        <text x="216" y="185" font-size="11.5" text-anchor="middle" fill="#1f5f5b">单次前向</text>
+        <text x="216" y="199" font-size="9.5" text-anchor="middle" fill="#5c7d79">无解码 · KV 复用</text>
+        <line x1="280" y1="188" x2="312" y2="188" stroke="#1f5f5b" marker-end="url(#arT)"/>
+        <rect x="312" y="166" width="118" height="44" fill="#eef4f2" stroke="#cfdedb"/>
+        <text x="371" y="185" font-size="11.5" text-anchor="middle" fill="#1f5f5b">隐状态 h*</text>
+        <text x="371" y="199" font-size="9.5" text-anchor="middle" fill="#5c7d79">读出位置</text>
+        <line x1="430" y1="188" x2="462" y2="188" stroke="#1f5f5b" marker-end="url(#arT)"/>
+        <rect x="462" y="166" width="118" height="44" fill="#fff" stroke="#cfdedb"/>
+        <text x="521" y="185" font-size="11.5" text-anchor="middle" fill="#3b4048">决策头</text>
+        <text x="521" y="199" font-size="9.5" text-anchor="middle" fill="#5c7d79">线性 / 联合 schema</text>
+        <line x1="580" y1="188" x2="612" y2="188" stroke="#1f5f5b" marker-end="url(#arT)"/>
+        <rect x="612" y="166" width="118" height="44" fill="#fff" stroke="#cfdedb"/>
+        <text x="671" y="185" font-size="11.5" text-anchor="middle" fill="#3b4048">概率 + 置信度</text>
+        <text x="671" y="199" font-size="9.5" text-anchor="middle" fill="#5c7d79">类型安全</text>
+        <text x="0" y="232" font-size="10.5" fill="#9aa0a8">一次前向 → 延迟与输出长度无关；同一 state 下多题可并行、互不干扰</text>
+
+        <rect x="0" y="250" width="860" height="36" fill="#fbfaf6" stroke="#e3dfd6"/>
+        <text x="14" y="273" font-size="11" fill="#71767f">关键差异不在“会不会判断”，而在“判断以什么形状交付给代码”：字符串 → 结构化值 + 可校准概率</text>
+      </svg>
+      <figcaption><b>图 1</b>　两条推理路径的差异。决策式路径把“生成—解析—校验”三段压缩为一次前向，代价是失去开放式输出能力。</figcaption>
+    </figure>
+
+    <h3><span class="idx">1.2</span>三类原语：把判断收敛成三种形状</h3>
+    <p>TypeSafe 把提问方式收束成三种原语。这个设计的价值在于：<strong>所有候选在运行前就已确定，模型在结构层面不可能产生类型错误</strong>——这是架构保证，不是实测结论。</p>
+
+    <div class="grid g3">
+      <div class="mini rv">
+        <div class="h">Choice <span class="tag t-vendor">接口</span></div>
+        <p>给定候选集，返回各选项概率分布 + confidence。最接近函数调用，也是 Agent 里“选哪个工具 / 转给哪个部门”的默认形态。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">Score <span class="tag t-vendor">接口</span></div>
+        <p>给定有序等级标准，返回各等级概率，再算加权期望分。注意：期望分是属性值，不是置信度，两者不可混用。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">Noul <span class="tag t-vendor">接口</span></div>
+        <p>对一个命题返回 0–1 的成立概率。布尔判断的极简形式，适合做门控、校验、风险标记。</p>
+      </div>
+    </div>
+
+<pre><span class="c">// 一次调用：一份 state，多个互不干扰的问题</span>
+{
+  <span class="k">"state"</span>: <span class="s">"用户投诉：本月被重复扣费两次，要求退款……"</span>,
+  <span class="k">"questions"</span>: {
+    <span class="k">"route"</span>: { <span class="k">"type"</span>:<span class="s">"choice"</span>,
+      <span class="k">"criteria"</span>: { <span class="s">"billing"</span>:<span class="s">"账单与扣费"</span>, <span class="s">"tech"</span>:<span class="s">"技术故障"</span>, <span class="s">"sales"</span>:<span class="s">"售前咨询"</span> } },
+    <span class="k">"severity"</span>: { <span class="k">"type"</span>:<span class="s">"score"</span>,
+      <span class="k">"criteria"</span>: [<span class="s">"轻微"</span>,<span class="s">"一般"</span>,<span class="s">"严重"</span>,<span class="s">"重大损失"</span>] },
+    <span class="k">"wants_refund"</span>: { <span class="k">"type"</span>:<span class="s">"noul"</span> }
+  }
+}
+<span class="c">// 返回（示意）：route.billing=0.958, severity=2.1, wants_refund=0.97</span></pre>
+
+    <p>三个设计细节值得注意：<strong>一是 state 只读一次</strong>，同一份材料上的多道题共享 KV，官方口径单请求最多 250 题；<strong>二是题目之间不能互相参考答案</strong>，有依赖就必须拆成两次请求；<strong>三是因此鼓励“推测性并发”</strong>——先一次性把“是不是故障 / 有多严重 / 该转给谁”全问了，下游代码再丢弃用不上的结果。</p>
+
+    <div class="note">
+      <b>与分类器的区别：</b>传统 encoder 分类器训练完标签集就固定了，换场景要重训。Jev 在运行时接收自然语言描述的候选与标准，换类别不需要新模型。Sebastian Raschka 的判断是：<b>关键可能更多来自数据和 API 设计，训练算法本身未必复杂</b>。<span class="tag t-media">媒体引述</span>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 02 时间线 ================= -->
+<section class="sec" id="s2">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">02</div><h2>三个月，一条支线长成了一片林子</h2></div>
+    <p class="lede">从 9 月 15 日发布到 11 月底，这个方向经历了“爆红—复现—分叉—评测体系化”四个阶段。<strong>值得注意的是，绝大多数衍生工作来自社区与其它厂商，而非 TypeSafe 自己。</strong></p>
+
+    <div class="tl">
+      <div class="tl-item">
+        <div class="tl-date">2022 — 2025</div>
+        <div class="tl-t">前史：判别式判断一直是暗线</div>
+        <div class="tl-d">BERT（2018）证明双向编码器在分类任务上的优势；2020 年前后奖励模型把“人类偏好”压成一个标量分数；2023 年《Let's Verify Step by Step》把监督细化到每一步；2025 年出现把 SLM 训成单 token 分类器的尝试。Jev 继承的是这条线，而不是凭空出现。</div>
+      </div>
+      <div class="tl-item">
+        <div class="tl-date">2024</div>
+        <div class="tl-t">TypeSafe AI 成立</div>
+        <div class="tl-d">Diogo Almeida（前 OpenAI，参与 RLHF / InstructGPT）、Erik Gafni、Sasha Sheng 联合创办， stealth 两年打磨 RLCD 训练方法。</div>
+      </div>
+      <div class="tl-item key">
+        <div class="tl-date">2026-09-15</div>
+        <div class="tl-t">Jev 发布，同步公布 4000 万美元种子轮</div>
+        <div class="tl-d">DCVC 领投。官方口径：比前沿模型快 20–200 倍、便宜 40–400 倍；输出 token 永久免费，输入 $0.042 / 百万 token。36 小时内 14 万开发者申请早期访问，API 一度不可用。<span class="tag t-vendor">厂商宣称</span></div>
+      </div>
+      <div class="tl-item">
+        <div class="tl-date">2026-09-19 / 09-20</div>
+        <div class="tl-t">首批开源复现出现</div>
+        <div class="tl-d">APUS（麒麟合盛）以 MIT 协议开源 fast-browser-use，用 Qwen3.5-9B 单次前向做“点哪里 / 选哪个”，M2 Pro 上 9B 跑通 79ms。同期 Kev、NanoJev、minojev 等复刻项目涌现。<span class="tag t-test">社区实测</span></div>
+      </div>
+      <div class="tl-item">
+        <div class="tl-date">2026-09-21</div>
+        <div class="tl-t">全面开放，争论开始</div>
+        <div class="tl-d">从等候名单转为公开注册，赠送 1.2 亿 token。争论焦点：它是分类器吗？概率可信吗？“零幻觉”是不是夸大？</div>
+      </div>
+      <div class="tl-item">
+        <div class="tl-date">2026-09-26</div>
+        <div class="tl-t">首份系统性综述</div>
+        <div class="tl-d">国家科技图书文献中心梳理 10 篇论文场景，结论：降本增效是共识，复杂推理与分布外场景的差距是分歧；级联收益受错误相关性限制，最多提升 1.5–2.0 个百分点。<span class="tag t-paper">论文结论</span></div>
+      </div>
+      <div class="tl-item">
+        <div class="tl-date">2026-09-28</div>
+        <div class="tl-t">书生·明决：把视觉装进决策</div>
+        <div class="tl-d">上海 AI 实验室发布 0.8B / 2B / 4B 三档，JevBench 等七项平均 90.02，超过 Jev 的 88.74；RTX 4090 上 4B 端到端 44.16ms，Jev 为 109.70ms。<span class="tag t-paper">论文结论</span></div>
+      </div>
+      <div class="tl-item">
+        <div class="tl-date">2026-10-10 / 10-21</div>
+        <div class="tl-t">JEV-27B-VL 与双系统架构</div>
+        <div class="tl-d">AutoTrust 基于 Qwen3.8-27B，用 Blocks-of-Experts 把“快速决策头”和“原始模型深度推理”拼在一起，低置信度时才调用 System 2。视觉决策榜 69.82 分登顶。<span class="tag t-vendor">厂商宣称</span></div>
+      </div>
+      <div class="tl-item">
+        <div class="tl-date">2026-11-02</div>
+        <div class="tl-t">Lev：用循环代替思维链</div>
+        <div class="tl-d">原生循环底座（Ouro 1.4B/2.6B、Nanbeige4.2-3B），共享 pointer head 每圈读一次选项，停止器决定何时退出。JevBench 上一圈到四圈提升 13.0 个百分点。<span class="tag t-paper">论文结论</span></div>
+      </div>
+      <div class="tl-item">
+        <div class="tl-date">2026-11-09</div>
+        <div class="tl-t">Decision Index v2：评测把置信度算进分数</div>
+        <div class="tl-d">Artificial Analysis 改评分公式为 50×(1+Accuracy−Brier)，专业决策模型 Drex Max / GLiDE 73 分，距 Claude Haiku 5.5 的 77 分仅 4 分，但成本差 61 倍、耗时差 119 倍。<span class="tag t-test">第三方评测</span></div>
+      </div>
+      <div class="tl-item">
+        <div class="tl-date">2026-11-13</div>
+        <div class="tl-t">VideoJev：把时序定位和视频问答统一成打分</div>
+        <div class="tl-d">决定态与候选态投影到同一 512 维空间做点积，时序定位用 sigmoid、视频问答用 softmax；两阶段训练（30% 冻结主干 / 70% 放开）。<span class="tag t-paper">论文结论</span></div>
+      </div>
+      <div class="tl-item key">
+        <div class="tl-date">2026-11-30</div>
+        <div class="tl-t">Qwen-Audio-Jev：音频侧的第一个完整技术报告</div>
+        <div class="tl-d">基于 Qwen-Audio-3.1-ASR-Flash-Next，40 层 MoE、隐藏维 2048、256 专家激活 8 个；三支线性头覆盖 Choice / Noul / Score；Tiny 版在 AISHELL-4 流式 VAD 上 92.03%，每 160ms 更新一次判断。权重、报告、推理接口均已公开。<span class="tag t-paper">论文结论</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+<!-- ================= 03 建模 ================= -->
+<section class="sec" id="s3">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">03</div><h2>建模：把“回答问题”改写成“给候选打分”</h2></div>
+    <p class="lede">所有 Jev 类模型共享同一个骨架：<strong>一个语义底座 + 一个读出位置 + 一个打分头</strong>。差异全部发生在这三处的选择上——底座用什么、从哪一层哪个 token 取隐状态、头是线性还是带交互。</p>
+
+    <h3><span class="idx">3.1</span>通用骨架</h3>
+
+    <figure class="rv">
+      <svg viewBox="0 0 880 470" role="img" aria-label="Jev 类模型通用架构示意">
+        <defs>
+          <marker id="a2" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#9aa0a8"/></marker>
+          <marker id="a2t" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#1f5f5b"/></marker>
+        </defs>
+
+        <!-- inputs -->
+        <rect x="0" y="60" width="118" height="58" fill="#fff" stroke="#e3dfd6"/>
+        <text x="59" y="84" font-size="11.5" text-anchor="middle" fill="#3b4048" font-weight="600">state</text>
+        <text x="59" y="101" font-size="9.5" text-anchor="middle" fill="#9aa0a8">JSON / 文本 / 日志</text>
+
+        <rect x="0" y="140" width="118" height="76" fill="#fff" stroke="#e3dfd6"/>
+        <text x="59" y="162" font-size="11.5" text-anchor="middle" fill="#3b4048" font-weight="600">questions</text>
+        <text x="59" y="180" font-size="9.5" text-anchor="middle" fill="#71767f">Choice 候选集</text>
+        <text x="59" y="194" font-size="9.5" text-anchor="middle" fill="#71767f">Score 等级标准</text>
+        <text x="59" y="208" font-size="9.5" text-anchor="middle" fill="#71767f">Noul 命题</text>
+
+        <line x1="118" y1="89" x2="150" y2="120" stroke="#9aa0a8" marker-end="url(#a2)"/>
+        <line x1="118" y1="178" x2="150" y2="150" stroke="#9aa0a8" marker-end="url(#a2)"/>
+
+        <!-- backbone -->
+        <rect x="152" y="70" width="176" height="150" fill="#eef4f2" stroke="#cfdedb"/>
+        <text x="240" y="94" font-size="12" text-anchor="middle" fill="#1f5f5b" font-weight="700">语义底座</text>
+        <text x="240" y="112" font-size="9.5" text-anchor="middle" fill="#5c7d79">解码器（去 LM 头）/ 双向编码器</text>
+        <line x1="168" y1="124" x2="312" y2="124" stroke="#cfdedb"/>
+        <text x="240" y="144" font-size="9.5" text-anchor="middle" fill="#5c7d79">冻结 / LoRA / 全参微调</text>
+        <text x="240" y="160" font-size="9.5" text-anchor="middle" fill="#5c7d79">单次前向，不做自回归解码</text>
+        <rect x="172" y="174" width="136" height="30" fill="#fff" stroke="#cfdedb" stroke-dasharray="3 3"/>
+        <text x="240" y="193" font-size="9.5" text-anchor="middle" fill="#a9502c">KV 缓存复用 · 多题并行</text>
+
+        <!-- h* -->
+        <line x1="328" y1="145" x2="360" y2="145" stroke="#1f5f5b" marker-end="url(#a2t)"/>
+        <circle cx="392" cy="145" r="30" fill="#fff" stroke="#1f5f5b" stroke-width="1.5"/>
+        <text x="392" y="142" font-size="13" text-anchor="middle" fill="#1f5f5b" font-weight="700">h*</text>
+        <text x="392" y="157" font-size="8.5" text-anchor="middle" fill="#71767f">读出位置</text>
+        <text x="392" y="196" font-size="9" text-anchor="middle" fill="#9aa0a8">问题前缀末 token</text>
+        <text x="392" y="208" font-size="9" text-anchor="middle" fill="#9aa0a8">或每个选项的 [MASK]</text>
+
+        <!-- heads -->
+        <line x1="422" y1="120" x2="452" y2="86" stroke="#9aa0a8" marker-end="url(#a2)"/>
+        <line x1="422" y1="145" x2="452" y2="145" stroke="#9aa0a8" marker-end="url(#a2)"/>
+        <line x1="422" y1="170" x2="452" y2="204" stroke="#9aa0a8" marker-end="url(#a2)"/>
+
+        <rect x="454" y="62" width="196" height="48" fill="#fff" stroke="#e3dfd6"/>
+        <text x="466" y="81" font-size="11" fill="#3b4048" font-weight="600">Choice 头</text>
+        <text x="466" y="97" font-size="9" fill="#71767f">d → 64 投影 + masked softmax</text>
+
+        <rect x="454" y="121" width="196" height="48" fill="#fff" stroke="#e3dfd6"/>
+        <text x="466" y="140" font-size="11" fill="#3b4048" font-weight="600">Noul 头</text>
+        <text x="466" y="156" font-size="9" fill="#71767f">d → 1 + sigmoid</text>
+
+        <rect x="454" y="180" width="196" height="48" fill="#fff" stroke="#e3dfd6"/>
+        <text x="466" y="199" font-size="11" fill="#3b4048" font-weight="600">Score 头</text>
+        <text x="466" y="215" font-size="9" fill="#71767f">d → K + 有序 softmax</text>
+
+        <!-- outputs -->
+        <line x1="650" y1="86" x2="682" y2="86" stroke="#9aa0a8" marker-end="url(#a2)"/>
+        <line x1="650" y1="145" x2="682" y2="145" stroke="#9aa0a8" marker-end="url(#a2)"/>
+        <line x1="650" y1="204" x2="682" y2="204" stroke="#9aa0a8" marker-end="url(#a2)"/>
+
+        <rect x="684" y="62" width="176" height="48" fill="#fbfaf6" stroke="#e3dfd6"/>
+        <text x="696" y="81" font-size="10.5" fill="#3b4048">p(c₁)…p(cₙ) + confidence</text>
+        <text x="696" y="97" font-size="9" fill="#9aa0a8">归一化在候选集内，和为 1</text>
+
+        <rect x="684" y="121" width="176" height="48" fill="#fbfaf6" stroke="#e3dfd6"/>
+        <text x="696" y="140" font-size="10.5" fill="#3b4048">p(命题成立) ∈ [0,1]</text>
+        <text x="696" y="156" font-size="9" fill="#9aa0a8">单值，无归一化约束</text>
+
+        <rect x="684" y="180" width="176" height="48" fill="#fbfaf6" stroke="#e3dfd6"/>
+        <text x="696" y="199" font-size="10.5" fill="#3b4048">E[score] = Σ k·p(k)</text>
+        <text x="696" y="215" font-size="9" fill="#9aa0a8">有序等级，可加权</text>
+
+        <!-- bottom: three readout strategies -->
+        <line x1="0" y1="252" x2="880" y2="252" stroke="#e3dfd6"/>
+        <text x="0" y="276" font-size="11" font-weight="700" fill="#3b4048" letter-spacing=".5">三种读出方式（决定候选之间是否“互相看见”）</text>
+
+        <rect x="0" y="290" width="278" height="76" fill="#fff" stroke="#e3dfd6"/>
+        <text x="14" y="310" font-size="10.5" font-weight="600" fill="#1f5f5b">A · 单点读出 + 候选打分</text>
+        <text x="14" y="328" font-size="9.5" fill="#71767f">取 h*，与每个候选嵌入点积/投影</text>
+        <text x="14" y="343" font-size="9.5" fill="#71767f">候选之间不交互，可加候选、可扩展</text>
+        <text x="14" y="358" font-size="9" fill="#9aa0a8">代表：VideoJev、多数开源复现</text>
+
+        <rect x="296" y="290" width="278" height="76" fill="#fff" stroke="#e3dfd6"/>
+        <text x="310" y="310" font-size="10.5" font-weight="600" fill="#1f5f5b">B · 每候选一位 + 联合编码</text>
+        <text x="310" y="328" font-size="9.5" fill="#71767f">选项各占一个 [MASK] 位，同题内 softmax</text>
+        <text x="310" y="343" font-size="9.5" fill="#71767f">候选互相可见，比较更准但难动态扩展</text>
+        <text x="310" y="358" font-size="9" fill="#9aa0a8">代表：Laya、Qwen-Audio-Jev</text>
+
+        <rect x="592" y="290" width="268" height="76" fill="#fff" stroke="#e3dfd6"/>
+        <text x="606" y="310" font-size="10.5" font-weight="600" fill="#1f5f5b">C · 联合 schema 头</text>
+        <text x="606" y="328" font-size="9.5" fill="#71767f">一个头同时输出多题多类型结果</text>
+        <text x="606" y="343" font-size="9.5" fill="#71767f">省去多次前向，但题目耦合、难复用</text>
+        <text x="606" y="358" font-size="9" fill="#9aa0a8">代表：JEV-27B-VL 的 Blocks-of-Experts</text>
+
+        <rect x="0" y="386" width="860" height="62" fill="#fbfaf6" stroke="#e3dfd6"/>
+        <text x="14" y="407" font-size="10.5" fill="#3b4048" font-weight="600">一个容易被忽略的工程约束：读出位置必须在“看到问题、但看不到答案”的地方。</text>
+        <text x="14" y="424" font-size="10" fill="#71767f">因果注意力下取“最后一个问题前缀 token”天然满足；双向编码器则必须把 state 放在选项之后，否则会偷看答案。</text>
+        <text x="14" y="440" font-size="10" fill="#71767f">这也是为什么 Laya 的序列顺序是：问题与指令 → 各选项（前置 [MASK]）→ state。</text>
+      </svg>
+      <figcaption><b>图 2</b>　通用骨架与三种读出方式。头部的参数量通常只有百万级，真正的语义能力来自底座；读出位置的设计决定了模型能否“偷看答案”。</figcaption>
+    </figure>
+
+    <h3><span class="idx">3.2</span>底座选择与冻结策略</h3>
+    <p>底座决定了零样本能力的天花板，冻结策略决定了训练成本。目前能看到四种典型组合：</p>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>路线</th><th>底座</th><th>训练策略</th><th>代价与收益</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><b>解码器 · 全参</b><br><span class="tag t-test">社区复现</span></td>
+            <td>Qwen3-0.6B（移除因果 LM 头）</td>
+            <td>底座 + 决策头全参微调；底座 lr 1e-5、头 lr 1e-4；等效 batch 16；bf16；单卡可跑</td>
+            <td>600 步约 49 分钟、峰值显存 34GB（DGX Spark）；测试集 2000 题 78.05%，与项目公布基准 79.25% 差 1.2 个点</td>
+          </tr>
+          <tr>
+            <td><b>解码器 · LoRA</b><br><span class="tag t-paper">论文结论</span></td>
+            <td>Ouro 1.4B / 2.6B、Nanbeige4.2-3B</td>
+            <td>LoRA rank 16，训练一轮，31,329 条数据；标签不来自 Jev</td>
+            <td>成本极低，但循环深度能力必须在预训练阶段学会——在 Qwen3.5-0.8B 上加循环，准确率变化不到半个点</td>
+          </tr>
+          <tr>
+            <td><b>双向编码器</b><br><span class="tag t-test">社区实测</span></td>
+            <td>ModernBERT / mmBERT-base</td>
+            <td>编码器 + 小决策头；三套权重（英文 / 多语 / 类型化决策）+ 路由自动分流</td>
+            <td>GB10 上 p50 8.31ms（多语）/ 16.41ms（英文）；显存 1.25–6GB；但零样本理解弱，需按任务微调</td>
+          </tr>
+          <tr>
+            <td><b>双系统 · 混合</b><br><span class="tag t-vendor">厂商宣称</span></td>
+            <td>Qwen3.8-27B</td>
+            <td>Blocks-of-Experts：System 1 头单次前向出概率，置信度低再唤醒原始模型逐步推理</td>
+            <td>视觉决策榜 69.82 分（20 个参评模型第一）；代价是模型体积与最坏情况延迟</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>一个反直觉的结论来自开源社区的复盘：<strong>Jev 与开源实现的差距不在读出方式</strong>。编码器加一个读出头就能复现输出形式，真正的差距在读出方式之下的网络——零样本读懂任意自然语言问题，依赖的是 LLM 级理解能力。所以固定任务用微调后的编码器更划算，通用路由才需要大底座。</p>
+
+    <h3><span class="idx">3.3</span>候选集合怎么联合建模</h3>
+    <p>这是建模里最容易被低估的一步。候选不是“标签”，而是带语义描述的文本，模型必须理解候选之间的<strong>相对关系</strong>，而不只是各自与 state 的匹配度。</p>
+
+    <div class="grid g2">
+      <div class="mini rv">
+        <div class="h">VideoJev：共享 512 维空间 <span class="tag t-paper">论文</span></div>
+        <p>设“决定态”与“候选态”两个特殊标记，各投影到同一 512 维空间并归一化，点积得相似度。时序定位用 sigmoid 得 0–1 概率，视频问答用 softmax 在候选内归一。同一套打分逻辑覆盖两类任务。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">Qwen-Audio-Jev：masked softmax <span class="tag t-paper">论文</span></div>
+        <p>取最后一个问题前缀 token 的隐状态 h*（因果注意力保证不偷看答案），Fuse 操作把适配后的音频嵌入插进去。Choice 头 d→64 后做 masked candidate softmax，Score 头 d→10 做有序 softmax。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">Laya：每个选项一个 [MASK] <span class="tag t-test">实测</span></div>
+        <p>序列排布为“问题类型与指令 → 各选项（每个前置 [MASK]）→ state”，在每个 [MASK] 位置取隐向量打分，同题选项做 softmax。候选互相可见，比较更充分。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">共同的处理：打乱与掩码 <span class="tag t-paper">论文</span></div>
+        <p>VideoJev 训练时打乱选项顺序，防止模型学到“第几个位置常是答案”；Qwen-Audio-Jev 用 masked softmax，让候选数量可变而输出维度固定。</p>
+      </div>
+    </div>
+
+    <h3><span class="idx">3.4</span>双系统与循环深度：两条“加算力”的路</h3>
+    <p>决策模型的天花板是“一次前向能想多深”。对此有两种解法：向外借算力，或向内加圈数。</p>
+
+    <figure class="rv">
+      <svg viewBox="0 0 860 250" role="img" aria-label="双系统与循环深度对比">
+        <!-- left -->
+        <text x="0" y="16" font-size="11.5" font-weight="700" fill="#3b4a78">A · 双系统：按置信度分流（JEV-27B-VL）</text>
+        <rect x="0" y="32" width="110" height="42" fill="#fff" stroke="#e3dfd6"/>
+        <text x="55" y="58" font-size="10.5" text-anchor="middle" fill="#3b4048">输入</text>
+        <line x1="110" y1="53" x2="136" y2="53" stroke="#9aa0a8" marker-end="url(#a2)"/>
+        <rect x="138" y="32" width="118" height="42" fill="#e8eaf2" stroke="#d5daea"/>
+        <text x="197" y="51" font-size="10.5" text-anchor="middle" fill="#3b4a78">System 1 头</text>
+        <text x="197" y="65" font-size="8.5" text-anchor="middle" fill="#6b78a0">单次前向 · 出概率</text>
+        <line x1="256" y1="53" x2="282" y2="53" stroke="#9aa0a8" marker-end="url(#a2)"/>
+        <polygon points="284,40 320,53 284,66" fill="#fff" stroke="#9aa0a8"/>
+        <text x="302" y="80" font-size="8.5" text-anchor="middle" fill="#71767f">conf ≥ τ ?</text>
+        <line x1="302" y1="40" x2="302" y2="22" stroke="#9aa0a8"/>
+        <line x1="302" y1="22" x2="330" y2="22" stroke="#9aa0a8" marker-end="url(#a2)"/>
+        <text x="336" y="26" font-size="9.5" fill="#1f5f5b">是 → 直接返回（快）</text>
+        <line x1="320" y1="53" x2="348" y2="53" stroke="#9aa0a8" marker-end="url(#a2)"/>
+        <rect x="350" y="32" width="118" height="42" fill="#f6e9e2" stroke="#ecd5c9"/>
+        <text x="409" y="51" font-size="10.5" text-anchor="middle" fill="#a9502c">System 2</text>
+        <text x="409" y="65" font-size="8.5" text-anchor="middle" fill="#b07a63">原始模型逐步推理</text>
+        <text x="0" y="102" font-size="9.5" fill="#9aa0a8">代价：最坏情况延迟退回大模型；收益：难题不掉分</text>
+
+        <!-- right -->
+        <text x="500" y="16" font-size="11.5" font-weight="700" fill="#1f5f5b">B · 循环深度：同一套权重多转几圈（Lev）</text>
+        <rect x="500" y="32" width="86" height="42" fill="#fff" stroke="#e3dfd6"/>
+        <text x="543" y="58" font-size="10.5" text-anchor="middle" fill="#3b4048">输入</text>
+        <line x1="586" y1="53" x2="606" y2="53" stroke="#9aa0a8" marker-end="url(#a2)"/>
+        <rect x="608" y="26" width="150" height="54" fill="#eef4f2" stroke="#cfdedb"/>
+        <text x="683" y="46" font-size="10.5" text-anchor="middle" fill="#1f5f5b">共享 pointer head</text>
+        <text x="683" y="62" font-size="8.5" text-anchor="middle" fill="#5c7d79">每圈读一次选项</text>
+        <text x="683" y="74" font-size="8.5" text-anchor="middle" fill="#5c7d79">圈数 1 → 4</text>
+        <path d="M758,53 C790,53 790,20 760,20" fill="none" stroke="#1f5f5b" stroke-dasharray="3 3" marker-end="url(#a2t)"/>
+        <text x="800" y="46" font-size="9" fill="#1f5f5b">停止器</text>
+        <text x="800" y="60" font-size="8.5" fill="#71767f">判“是否已稳定”</text>
+        <line x1="758" y1="53" x2="786" y2="80" stroke="#9aa0a8" marker-end="url(#a2)"/>
+        <text x="700" y="102" font-size="9.5" fill="#9aa0a8">代价：圈数越多越慢；收益：难题多转几圈</text>
+
+        <rect x="0" y="128" width="860" height="108" fill="#fbfaf6" stroke="#e3dfd6"/>
+        <text x="14" y="150" font-size="10.5" font-weight="600" fill="#3b4048">两条路线的实测代价（JevBench / LevBench）</text>
+        <text x="14" y="170" font-size="10" fill="#71767f">· Lev 一圈到四圈：准确率 +13.0 个百分点（95% CI 7.4–19.0）；held-out 平均 51.3% → 62.0%</text>
+        <text x="14" y="188" font-size="10" fill="#71767f">· 离训练数据越远，深度作用越大（+9.0 到 +19.5 个百分点）；简单题各深度几乎全对，难题 111 道净多答对 19 道</text>
+        <text x="14" y="206" font-size="10" fill="#71767f">· 负面发现：浅层读出在新数据上严重过度自信（第一圈停下 94.8% 正确 vs 新数据源 78.9%），置信度 AUROC 仅 0.46–0.61</text>
+        <text x="14" y="224" font-size="10" fill="#a9502c">· 打开“思考”能让难题 +9–13 点，但中位耗时 3–4 倍；12.6% 的题最深圈反而答错</text>
+      </svg>
+      <figcaption><b>图 3</b>　两条加算力路线。双系统向外借一个大模型，循环向内加深度；前者工程简单但延迟不可控，后者优雅但依赖底座预训练时已具备循环能力。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ================= 04 数据 ================= -->
+<section class="sec" id="s4">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">04</div><h2>训练数据：这门生意真正的门槛</h2></div>
+    <p class="lede">TypeSafe 从未公开数据配方。能看到的全部来自社区复现与论文附录，但它们已经勾勒出一条相当一致的流水线：<strong>从真实状态出发，用教师模型造软标签，再用真实标签把概率拉回地面。</strong></p>
+
+    <div class="note">
+      <b>先说清楚边界：</b>本节中的“官方做法”均无一手材料。TypeSafe 只披露了方法论名称（RLCD）与目标（校准的认知诚实），未披露数据来源、规模、配比、标注流程。以下流程来自 AgentJev、Lev、Winnow、AGENTDECISION-4B 等公开复现与论文，属于<b>社区可复现路径</b>，不代表厂商实现。
+    </div>
+
+    <h3><span class="idx">4.1</span>一条可复现的流水线</h3>
+
+    <figure class="rv">
+      <svg viewBox="0 0 860 330" role="img" aria-label="训练数据流水线">
+        <defs><marker id="a3" markerWidth="7" markerHeight="7" refX="5" refY="2.5" orient="auto"><path d="M0,0 L5,2.5 L0,5 z" fill="#9aa0a8"/></marker></defs>
+        <!-- row 1 -->
+        <rect x="0" y="10" width="150" height="56" fill="#fff" stroke="#e3dfd6"/>
+        <text x="12" y="30" font-size="10.5" font-weight="600" fill="#3b4048">① 状态采集</text>
+        <text x="12" y="46" font-size="9" fill="#71767f">Agent 运行日志 / 工单</text>
+        <text x="12" y="59" font-size="9" fill="#71767f">/ 公开数据集</text>
+        <line x1="150" y1="38" x2="176" y2="38" stroke="#9aa0a8" marker-end="url(#a3)"/>
+
+        <rect x="178" y="10" width="150" height="56" fill="#fff" stroke="#e3dfd6"/>
+        <text x="190" y="30" font-size="10.5" font-weight="600" fill="#3b4048">② 题目生成</text>
+        <text x="190" y="46" font-size="9" fill="#71767f">每题一个判断，措辞多样化</text>
+        <text x="190" y="59" font-size="9" fill="#71767f">一 state 配 5 题</text>
+        <line x1="328" y1="38" x2="354" y2="38" stroke="#9aa0a8" marker-end="url(#a3)"/>
+
+        <rect x="356" y="10" width="150" height="56" fill="#fff" stroke="#e3dfd6"/>
+        <text x="368" y="30" font-size="10.5" font-weight="600" fill="#3b4048">③ 候选与标准</text>
+        <text x="368" y="46" font-size="9" fill="#71767f">候选带语义描述</text>
+        <text x="368" y="59" font-size="9" fill="#71767f">Score 需有序等级</text>
+        <line x1="506" y1="38" x2="532" y2="38" stroke="#9aa0a8" marker-end="url(#a3)"/>
+
+        <rect x="534" y="10" width="150" height="56" fill="#f6e9e2" stroke="#ecd5c9"/>
+        <text x="546" y="30" font-size="10.5" font-weight="600" fill="#a9502c">④ 教师标注</text>
+        <text x="546" y="46" font-size="9" fill="#8a6553">强模型给出分布</text>
+        <text x="546" y="59" font-size="9" fill="#8a6553">（非单一标签）</text>
+        <line x1="684" y1="38" x2="710" y2="38" stroke="#9aa0a8" marker-end="url(#a3)"/>
+
+        <rect x="712" y="10" width="148" height="56" fill="#eef4f2" stroke="#cfdedb"/>
+        <text x="724" y="30" font-size="10.5" font-weight="600" fill="#1f5f5b">⑤ 软标签混合</text>
+        <text x="724" y="46" font-size="9" fill="#5c7d79">真实标签 ⊕ 教师分布</text>
+        <text x="724" y="59" font-size="9" fill="#5c7d79">按比例加权</text>
+
+        <!-- arrow down -->
+        <line x1="786" y1="66" x2="786" y2="96" stroke="#9aa0a8" marker-end="url(#a3)"/>
+
+        <!-- row 2 right to left -->
+        <rect x="712" y="98" width="148" height="56" fill="#fff" stroke="#e3dfd6"/>
+        <text x="724" y="118" font-size="10.5" font-weight="600" fill="#3b4048">⑥ 四路切分</text>
+        <text x="724" y="134" font-size="9" fill="#71767f">train / dev</text>
+        <text x="724" y="147" font-size="9" fill="#71767f">/ calibration / test</text>
+        <line x1="712" y1="126" x2="686" y2="126" stroke="#9aa0a8" marker-end="url(#a3)"/>
+
+        <rect x="534" y="98" width="150" height="56" fill="#fff" stroke="#e3dfd6"/>
+        <text x="546" y="118" font-size="10.5" font-weight="600" fill="#3b4048">⑦ 训练</text>
+        <text x="546" y="134" font-size="9" fill="#71767f">软交叉熵 + Brier</text>
+        <text x="546" y="147" font-size="9" fill="#71767f">+ 有序距离项</text>
+        <line x1="534" y1="126" x2="508" y2="126" stroke="#9aa0a8" marker-end="url(#a3)"/>
+
+        <rect x="356" y="98" width="150" height="56" fill="#fff" stroke="#e3dfd6"/>
+        <text x="368" y="118" font-size="10.5" font-weight="600" fill="#3b4048">⑧ 温度校准</text>
+        <text x="368" y="134" font-size="9" fill="#71767f">在独立校准集上拟合</text>
+        <text x="368" y="147" font-size="9" fill="#71767f">T（如 1.99）</text>
+        <line x1="356" y1="126" x2="330" y2="126" stroke="#9aa0a8" marker-end="url(#a3)"/>
+
+        <rect x="178" y="98" width="150" height="56" fill="#fff" stroke="#e3dfd6"/>
+        <text x="190" y="118" font-size="10.5" font-weight="600" fill="#3b4048">⑨ 选优与验收</text>
+        <text x="190" y="134" font-size="9" fill="#71767f">准确率 + ECE + Brier</text>
+        <text x="190" y="147" font-size="9" fill="#71767f">分档看覆盖率</text>
+        <line x1="178" y1="126" x2="152" y2="126" stroke="#9aa0a8" marker-end="url(#a3)"/>
+
+        <rect x="0" y="98" width="150" height="56" fill="#fbfaf6" stroke="#e3dfd6"/>
+        <text x="12" y="118" font-size="10.5" font-weight="600" fill="#3b4048">⑩ 上线 shadow</text>
+        <text x="12" y="134" font-size="9" fill="#71767f">先并行跑，比对人工</text>
+        <text x="12" y="147" font-size="9" fill="#71767f">再放量</text>
+
+        <!-- bottom notes -->
+        <rect x="0" y="176" width="424" height="140" fill="#fff" stroke="#e3dfd6"/>
+        <text x="14" y="198" font-size="10.5" font-weight="600" fill="#a9502c">关键取舍：合成 vs 真实</text>
+        <text x="14" y="218" font-size="9.5" fill="#71767f">· 纯合成数据便宜、可控，但分布与线上状态错位</text>
+        <text x="14" y="236" font-size="9.5" fill="#71767f">· 纯真实日志贵、噪声大，且缺少“罕见但重要”的样本</text>
+        <text x="14" y="254" font-size="9.5" fill="#71767f">· 主流做法：真实状态 + 合成题目 + 教师软标签</text>
+        <text x="14" y="272" font-size="9.5" fill="#71767f">· AGENTDECISION-4B 特意让 30.9% 的训练状态跟在</text>
+        <text x="14" y="288" font-size="9.5" fill="#71767f">　 一次失误之后，专门补“出错后怎么收场”</text>
+        <text x="14" y="306" font-size="9" fill="#9aa0a8">来源：JevAgentHarness 论文（2026-10-11）</text>
+
+        <rect x="440" y="176" width="420" height="140" fill="#fff" stroke="#e3dfd6"/>
+        <text x="454" y="198" font-size="10.5" font-weight="600" fill="#1f5f5b">数据规模参考（公开复现）</text>
+        <text x="454" y="218" font-size="9.5" fill="#71767f">· AgentJev：1,200 案例 × 5 题 = 6,000 训练题；</text>
+        <text x="454" y="234" font-size="9.5" fill="#71767f">　 测试 400 × 5 = 2,000 题；主分支已扩至 3,200 案例</text>
+        <text x="454" y="252" font-size="9.5" fill="#71767f">· Lev：31,329 条训练数据，LoRA rank 16，训练一轮</text>
+        <text x="454" y="270" font-size="9.5" fill="#71767f">· 公开数据集 typed-decisions 仅 0.8MB，5 个子集</text>
+        <text x="454" y="288" font-size="9.5" fill="#71767f">· 结论：这个任务的数据量级是“千到万”，不是“亿”</text>
+        <text x="454" y="306" font-size="9" fill="#9aa0a8">来源：Datawhale 教程、Lev 技术报告、HuggingFace 数据集卡</text>
+      </svg>
+      <figcaption><b>图 4</b>　训练数据流水线。与预训练不同，这条流水线的瓶颈不在算力，而在“题目设计”与“软标签质量”。</figcaption>
+    </figure>
+
+    <h3><span class="idx">4.2</span>标注维度：一道题要写清四件事</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>字段</th><th>作用</th><th>常见错误</th></tr></thead>
+        <tbody>
+          <tr><td><code>state</code></td><td>被判断的原始材料，可为 JSON、日志、对话、文档片段</td><td>把“标准答案”的线索留在 state 里，模型学会抄</td></tr>
+          <tr><td><code>questions</code></td><td>题目措辞与类型；同一 state 可挂多题</td><td>一题问两件事，导致概率无法归因</td></tr>
+          <tr><td><code>criteria</code></td><td>候选的语义描述或评分标准；决定模型“理解到的选项”是什么</td><td>候选描述含混，模型只能靠位置猜</td></tr>
+          <tr><td><code>gold</code></td><td>真实标签；与教师分布混合成软目标</td><td>标签本身有争议，却当成硬真值</td></tr>
+          <tr><td><code>factors</code></td><td>辅助字段（如“依据哪句话”），可作辅助监督</td><td>直接喂给模型，变成走捷径的入口——必须过滤</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3><span class="idx">4.3</span>软标签：概率从哪来，决定校准能不能成立</h3>
+    <p>这是整个方法论里最微妙的一步。硬标签（0/1）训不出校准的概率，只会训出过度自信；纯教师蒸馏能给出分布，但学到的是<strong>教师的偏好</strong>，不是<strong>世界的频率</strong>。公开复现的解法是混合：</p>
+
+    <div class="card flat">
+      <p class="tight"><b>Winnow 的做法</b>（Gemma 4 12B + LoRA）：标准答案与教师分布双监督，但只在“教师第一名与标准答案一致”时才启用蒸馏项，否则只用硬标签——避免把教师的错误一起学进去。</p>
+      <p class="tight"><b>AGENTDECISION-4B 的做法</b>：把真实正确答案与 Jev 给出的概率分布按比例混合成训练目标，既学正确，又保留概率上的柔性。标签来自 Jev 本身，本质是“学生模仿教师的校准”。</p>
+      <p class="tight"><b>社区质疑</b>：蒸馏学到的是教师概率，而 RLCD 声称优化的是现实概率，两者之间的 gap 目前没有明确解法。这也是“复现版看起来能用、接到自己业务就掉点”的根因之一。</p>
+    </div>
+
+    <h3><span class="idx">4.4</span>反捷径：让模型没法靠规律蒙对</h3>
+    <p>决策模型的数据集极易被“位置规律”“关键词规律”污染。两个已被验证的防御手段：</p>
+    <ul>
+      <li><b>成对陷阱题</b>：两道题规则完全相同，只改一个关键证据（例如签字人从 Mira 换成 Noah），使答案翻转。模型若靠表层特征作答，会在这一对上同时错。</li>
+      <li><b>选项顺序打乱</b>：VideoJev 在训练时随机打乱候选顺序，切断“第几个位置常是答案”的统计捷径。</li>
+      <li><b>辅助字段过滤</b>：<code>factors</code> 这类解释性字段若直接进输入，模型会绕过推理直接读答案，必须在预处理阶段剔除。</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ================= 05 训练 ================= -->
+<section class="sec" id="s5">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">05</div><h2>训练方法：RLCD 与三个损失项</h2></div>
+    <p class="lede">TypeSafe 把自己的方法命名为 RLCD——Reinforcement Learning for Calibrated Decisions，与 RLHF（对齐人类偏好）、RLVR（对齐可验证结果）并列。<strong>它优化的不是“答对”，而是“说 80% 时真的对 80%”。</strong></p>
+
+    <div class="grid g3">
+      <div class="mini rv">
+        <div class="h">RLHF <span class="tag t-media">对照</span></div>
+        <p>奖励来自人类偏好排序。优化目标：输出讨人喜欢。副作用：倾向自信、流畅、模糊处给漂亮话。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">RLVR <span class="tag t-media">对照</span></div>
+        <p>奖励来自可验证结果（数学答案、单元测试）。优化目标：结果正确。副作用：只覆盖有标准答案的域。</p>
+      </div>
+      <div class="mini rv" style="border-color:#cfdedb;background:#f4f8f7">
+        <div class="h" style="color:#1f5f5b">RLCD <span class="tag t-vendor">厂商</span></div>
+        <p>奖励来自“概率与真实频率的一致性”。优化目标：认知层面诚实。产物不是更好的答案，而是可进代码的置信度。</p>
+      </div>
+    </div>
+
+    <h3><span class="idx">5.1</span>损失函数：三个项各管一件事</h3>
+
+    <figure class="rv">
+      <svg viewBox="0 0 860 210" role="img" aria-label="损失函数组合">
+        <rect x="0" y="8" width="270" height="86" fill="#fff" stroke="#e3dfd6"/>
+        <text x="14" y="30" font-size="11" font-weight="700" fill="#1f5f5b">① 软目标交叉熵</text>
+        <text x="14" y="50" font-size="9.5" fill="#71767f">−Σ q(c) log p(c)</text>
+        <text x="14" y="68" font-size="9.5" fill="#71767f">学“分布形状”，是主损失</text>
+        <text x="14" y="84" font-size="9" fill="#9aa0a8">权重：1.0</text>
+
+        <rect x="290" y="8" width="270" height="86" fill="#fff" stroke="#e3dfd6"/>
+        <text x="304" y="30" font-size="11" font-weight="700" fill="#a9502c">② Brier 分数</text>
+        <text x="304" y="50" font-size="9.5" fill="#71767f">Σ (p(c) − y(c))²</text>
+        <text x="304" y="68" font-size="9.5" fill="#71767f">压“过度自信”，管校准</text>
+        <text x="304" y="84" font-size="9" fill="#9aa0a8">权重：0.1（AgentJev 配方）</text>
+
+        <rect x="580" y="8" width="280" height="86" fill="#fff" stroke="#e3dfd6"/>
+        <text x="594" y="30" font-size="11" font-weight="700" fill="#3b4a78">③ 有序距离 / 软 IoU</text>
+        <text x="594" y="50" font-size="9.5" fill="#71767f">Σ |k − k̂| · p(k)　或　1 − softIoU</text>
+        <text x="594" y="68" font-size="9.5" fill="#71767f">让“差一档”比“差三档”罚得轻</text>
+        <text x="594" y="84" font-size="9" fill="#9aa0a8">仅 Score / 时序定位任务启用</text>
+
+        <line x1="0" y1="112" x2="860" y2="112" stroke="#e3dfd6"/>
+        <text x="0" y="134" font-size="10.5" font-weight="600" fill="#3b4048">为什么不能只用交叉熵</text>
+        <text x="0" y="154" font-size="10" fill="#71767f">交叉熵在标签有噪声时会把模型推向“记住噪声”；Brier 是有界（proper）评分，对极端概率惩罚更重，能抑制 0.99 这种虚高置信。</text>
+        <text x="0" y="172" font-size="10" fill="#71767f">反过来，只用 Brier 会牺牲区分度：模型可以靠“全部给 0.5”拿到不错的 Brier，但毫无排序能力。所以两项必须同时存在。</text>
+        <text x="0" y="192" font-size="10" fill="#a9502c">有序项的作用是注入先验：Score 任务的等级本身有序，把它当无序分类会丢掉这部分信息。</text>
+      </svg>
+      <figcaption><b>图 5</b>　损失组合。三项分别对应“学对”“别吹”“懂次序”，缺一项都会在某一类指标上塌陷。</figcaption>
+    </figure>
+
+    <h3><span class="idx">5.2</span>一份可复现的超参配方</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>项目</th><th>取值</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>底座</td><td>Qwen3-0.6B（移除因果 LM 头）</td><td>约 1.5GB，保留编码能力，去掉生成头</td></tr>
+          <tr><td>决策头</td><td>投影层 + 2 层轻量 Transformer 编码器 + 线性打分层</td><td>让候选之间可交互，再逐项打分</td></tr>
+          <tr><td>训练方式</td><td>全参微调（非 LoRA）</td><td>0.6B 规模下全参比 LoRA 更稳</td></tr>
+          <tr><td>学习率</td><td>底座 1e-5 / 头 1e-4</td><td>头从零初始化，需要更大步长</td></tr>
+          <tr><td>批量</td><td>等效 16（微批 4 × 梯度累积 4）</td><td>单卡可跑，磁盘占用 &lt; 4GB</td></tr>
+          <tr><td>精度 / 步数</td><td>bf16；600 步约 49 分钟（DGX Spark）</td><td>峰值显存约 34GB</td></tr>
+          <tr><td>结果</td><td>测试集 2,000 题 78.05%</td><td>项目公布基准 79.25%，差 1.2 个百分点</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3><span class="idx">5.3</span>校准：训练完之后还必须做的一步</h3>
+    <p>训练出的概率几乎总是偏“尖”——发布版普遍整体偏高。标准补救是在独立校准集上拟合一个温度 T（书生·明决用了 T=1.99242），或做 Platt 缩放。效果可以很显著：jevcal 在 1,600 条 Civil Comments 上做 Platt 校准，Brier 从 0.0837 降到 0.0248，AUC 保持 0.9264 不变。</p>
+
+    <figure class="rv">
+      <svg viewBox="0 0 860 300" role="img" aria-label="可靠性示意曲线">
+        <!-- axes -->
+        <line x1="70" y1="250" x2="470" y2="250" stroke="#c9c4b8"/>
+        <line x1="70" y1="250" x2="70" y2="30" stroke="#c9c4b8"/>
+        <text x="270" y="282" font-size="10" text-anchor="middle" fill="#71767f">模型自报置信度</text>
+        <text x="24" y="140" font-size="10" text-anchor="middle" fill="#71767f" transform="rotate(-90 24 140)">实际正确率</text>
+        <text x="70" y="266" font-size="9" fill="#9aa0a8">0</text>
+        <text x="466" y="266" font-size="9" fill="#9aa0a8">100%</text>
+        <text x="46" y="253" font-size="9" fill="#9aa0a8">0</text>
+        <text x="38" y="34" font-size="9" fill="#9aa0a8">100%</text>
+        <!-- grid -->
+        <line x1="70" y1="195" x2="470" y2="195" stroke="#eeebe4"/>
+        <line x1="70" y1="140" x2="470" y2="140" stroke="#eeebe4"/>
+        <line x1="70" y1="85" x2="470" y2="85" stroke="#eeebe4"/>
+        <line x1="170" y1="250" x2="170" y2="30" stroke="#eeebe4"/>
+        <line x1="270" y1="250" x2="270" y2="30" stroke="#eeebe4"/>
+        <line x1="370" y1="250" x2="370" y2="30" stroke="#eeebe4"/>
+        <!-- diagonal -->
+        <line x1="70" y1="250" x2="470" y2="30" stroke="#b9b4a6" stroke-dasharray="4 4"/>
+        <text x="392" y="52" font-size="9" fill="#9aa0a8">完美校准</text>
+        <!-- jev curve (below) -->
+        <path d="M70,250 L120,238 L170,222 L220,205 L270,186 L320,172 L370,163 L420,157 L470,152"
+              fill="none" stroke="#a9502c" stroke-width="2"/>
+        <circle cx="370" cy="163" r="3.5" fill="#a9502c"/>
+        <circle cx="420" cy="157" r="3.5" fill="#a9502c"/>
+        <text x="300" y="150" font-size="9.5" fill="#a9502c">Jev 实测（示意）</text>
+        <!-- modernbert closer -->
+        <path d="M70,250 L120,241 L170,230 L220,217 L270,203 L320,190 L370,176 L420,166 L470,158"
+              fill="none" stroke="#1f5f5b" stroke-width="1.6" stroke-dasharray="5 3"/>
+        <text x="300" y="205" font-size="9.5" fill="#1f5f5b">编码器基线（示意）</text>
+
+        <!-- right notes -->
+        <line x1="500" y1="30" x2="500" y2="250" stroke="#e3dfd6"/>
+        <text x="518" y="46" font-size="11" font-weight="700" fill="#3b4048">读这张图要注意三点</text>
+        <text x="518" y="70" font-size="9.5" fill="#71767f">1. 曲线整体在虚线下方 = 系统性过度自信。</text>
+        <text x="518" y="88" font-size="9.5" fill="#71767f">2. 越靠右端偏离越大 = 高置信区最不可信，</text>
+        <text x="518" y="104" font-size="9.5" fill="#71767f">　 而这正是自动化阈值所在的位置。</text>
+        <text x="518" y="122" font-size="9.5" fill="#71767f">3. 校准只重标刻度，不提升排序能力：</text>
+        <text x="518" y="138" font-size="9.5" fill="#71767f">　 AUC 不变，模型并没有“更会选”。</text>
+        <rect x="518" y="156" width="330" height="94" fill="#fbfaf6" stroke="#e3dfd6"/>
+        <text x="530" y="176" font-size="9.5" fill="#3b4048" font-weight="600">实测口径（Banking77，3 个随机种子）</text>
+        <text x="530" y="194" font-size="9" fill="#71767f">· 自报 80–95% 把握的样本，实际正确率 64%</text>
+        <text x="530" y="210" font-size="9" fill="#71767f">· 6.6% 样本的正确标签被赋成零概率</text>
+        <text x="530" y="226" font-size="9" fill="#71767f">· ECE 落后 ModernBERT；macro-F1 反而更高</text>
+        <text x="530" y="242" font-size="8.5" fill="#9aa0a8">来源：Charly Poly 独立测试，2026-09</text>
+      </svg>
+      <figcaption><b>图 6</b>　可靠性示意（非逐点复刻）。真实数据只给出区间结论：高置信段显著低于对角线。曲线形状为示意，用于说明“为什么阈值不能照抄官方口径”。</figcaption>
+    </figure>
+
+    <div class="note">
+      <b>一个必须写进 SOP 的结论：</b>“概率不是安全证明”。上线前要用自己的数据做三件事——温度或 Platt 校准、按置信度分档统计实际准确率、shadow mode 并行跑一段再放量。能用确定性测试解决的交测试，不要交给概率模型。
+    </div>
+  </div>
+</section>
+<!-- ================= 06 效果与局限 ================= -->
+<section class="sec" id="s6">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">06</div><h2>效果：分数很高，但分数在说什么</h2></div>
+    <p class="lede">同一个模型，在“准确率”榜上能赢，在“校准”榜上会输。看这类模型的评测，必须同时读三列：<strong>准确率、校准误差、单位成本</strong>——少一列都会得出相反结论。</p>
+
+    <h3><span class="idx">6.1</span>JevBench 七项平均：小模型已经追平</h3>
+    <p>上海 AI 实验室的书生·明决在 2026-09-28 公布了与 Jev 的直接对比。同一套基准下，4B 的明决以 90.02 略高于 Jev 的 88.74，2B 版本 84.68，0.8B 版本 79.38。<span class="tag t-paper">论文结论</span></p>
+
+    <div class="scale"><div></div><div class="r"><span>0</span><span>50</span><span>100</span></div><div></div></div>
+    <div class="bars rv">
+      <div class="bar-row"><div class="nm">明决 4B</div><div class="track"><div class="fill" data-w="90.02"></div></div><div class="val">90.02</div></div>
+      <div class="bar-row hi"><div class="nm">Jev（官方）</div><div class="track"><div class="fill" data-w="88.74"></div></div><div class="val">88.74</div></div>
+      <div class="bar-row"><div class="nm">JevK5</div><div class="track"><div class="fill" data-w="85.16"></div></div><div class="val">85.16</div></div>
+      <div class="bar-row"><div class="nm">明决 2B</div><div class="track"><div class="fill" data-w="84.68"></div></div><div class="val">84.68</div></div>
+      <div class="bar-row"><div class="nm">SemIf</div><div class="track"><div class="fill" data-w="84.23"></div></div><div class="val">84.23</div></div>
+      <div class="bar-row"><div class="nm">Kev</div><div class="track"><div class="fill" data-w="79.56"></div></div><div class="val">79.56</div></div>
+      <div class="bar-row"><div class="nm">明决 0.8B</div><div class="track"><div class="fill" data-w="79.38"></div></div><div class="val">79.38</div></div>
+      <div class="bar-row dim"><div class="nm">Laya（编码器）</div><div class="track"><div class="fill" data-w="57.77"></div></div><div class="val">57.77</div></div>
+    </div>
+    <p style="font-size:11.5px;color:#9aa0a8;margin-top:-6px">七项基准平均分，满分 100。数据来源：书生·明决技术报告（2026-09-28）。Laya 为通用编码器路线，未针对该基准训练，分数不构成同条件比较。</p>
+
+    <h3><span class="idx">6.2</span>校准误差：分数漂亮，置信度不一定可靠</h3>
+    <p>同一份报告里的 ECE（期望校准误差，越低越好）呈现完全不同的排序。JevK5 的 0.047 明显优于 Jev 的 0.095，而编码器路线 Laya 高达 0.246。<span class="tag t-paper">论文结论</span></p>
+
+    <div class="bars rv">
+      <div class="bar-row"><div class="nm">JevK5</div><div class="track"><div class="fill" data-w="18"></div></div><div class="val">0.047</div></div>
+      <div class="bar-row"><div class="nm">明决 4B</div><div class="track"><div class="fill" data-w="25"></div></div><div class="val">0.065</div></div>
+      <div class="bar-row"><div class="nm">明决 0.8B</div><div class="track"><div class="fill" data-w="25"></div></div><div class="val">0.066</div></div>
+      <div class="bar-row hi"><div class="nm">Jev（官方）</div><div class="track"><div class="fill" data-w="36"></div></div><div class="val">0.095</div></div>
+      <div class="bar-row"><div class="nm">明决 2B</div><div class="track"><div class="fill" data-w="38"></div></div><div class="val">0.100</div></div>
+      <div class="bar-row"><div class="nm">SemIf</div><div class="track"><div class="fill" data-w="43"></div></div><div class="val">0.112</div></div>
+      <div class="bar-row dim"><div class="nm">Laya</div><div class="track"><div class="fill" data-w="94"></div></div><div class="val">0.246</div></div>
+      <div class="bar-row dim"><div class="nm">Kev</div><div class="track"><div class="fill" data-w="100"></div></div><div class="val">0.262</div></div>
+    </div>
+    <p style="font-size:11.5px;color:#9aa0a8;margin-top:-6px">条形长度按 0–0.262 归一化显示，数值为原始 ECE。来源同上。</p>
+
+    <h3><span class="idx">6.3</span>延迟与成本：差的是数量级，不是百分比</h3>
+
+    <figure class="rv">
+      <svg viewBox="0 0 860 350" role="img" aria-label="成本与延迟散点图">
+        <!-- axes -->
+        <line x1="80" y1="300" x2="790" y2="300" stroke="#c9c4b8"/>
+        <line x1="80" y1="300" x2="80" y2="30" stroke="#c9c4b8"/>
+        <text x="435" y="334" font-size="10.5" text-anchor="middle" fill="#71767f">单任务延迟（毫秒，对数轴）</text>
+        <text x="26" y="165" font-size="10.5" text-anchor="middle" fill="#71767f" transform="rotate(-90 26 165)">每百万任务成本（美元，对数轴）</text>
+        <!-- ticks x -->
+        <text x="80" y="316" font-size="9" text-anchor="middle" fill="#9aa0a8">30</text>
+        <text x="212" y="316" font-size="9" text-anchor="middle" fill="#9aa0a8">100</text>
+        <text x="344" y="316" font-size="9" text-anchor="middle" fill="#9aa0a8">300</text>
+        <text x="476" y="316" font-size="9" text-anchor="middle" fill="#9aa0a8">1s</text>
+        <text x="608" y="316" font-size="9" text-anchor="middle" fill="#9aa0a8">3s</text>
+        <text x="741" y="316" font-size="9" text-anchor="middle" fill="#9aa0a8">30s</text>
+        <line x1="212" y1="300" x2="212" y2="30" stroke="#f0ede6"/>
+        <line x1="344" y1="300" x2="344" y2="30" stroke="#f0ede6"/>
+        <line x1="476" y1="300" x2="476" y2="30" stroke="#f0ede6"/>
+        <line x1="608" y1="300" x2="608" y2="30" stroke="#f0ede6"/>
+        <line x1="741" y1="300" x2="741" y2="30" stroke="#f0ede6"/>
+        <!-- ticks y -->
+        <text x="72" y="291" font-size="9" text-anchor="end" fill="#9aa0a8">$10</text>
+        <text x="72" y="204" font-size="9" text-anchor="end" fill="#9aa0a8">$100</text>
+        <text x="72" y="117" font-size="9" text-anchor="end" fill="#9aa0a8">$1k</text>
+        <text x="72" y="34" font-size="9" text-anchor="end" fill="#9aa0a8">$8k</text>
+        <line x1="80" y1="204" x2="790" y2="204" stroke="#f0ede6"/>
+        <line x1="80" y1="117" x2="790" y2="117" stroke="#f0ede6"/>
+        <line x1="80" y1="60" x2="790" y2="60" stroke="#f0ede6"/>
+
+        <!-- points -->
+        <circle cx="139" cy="287" r="7" fill="#1f5f5b"/>
+        <text x="152" y="291" font-size="10" fill="#1f5f5b" font-weight="600">Celeris-1.1 Decision · 56ms · $14</text>
+
+        <circle cx="289" cy="210" r="7" fill="#1f5f5b"/>
+        <text x="302" y="214" font-size="10" fill="#1f5f5b" font-weight="600">Drex Max v1.1 · 275ms · $102</text>
+
+        <circle cx="641" cy="104" r="7" fill="#a9502c"/>
+        <text x="500" y="98" font-size="10" fill="#a9502c" font-weight="600">GPT-6 Luna (Max) · 11.3s · $1,530</text>
+
+        <circle cx="741" cy="50" r="7" fill="#a9502c"/>
+        <text x="728" y="44" font-size="10" fill="#a9502c" font-weight="600" text-anchor="end">Claude Haiku 5.5 (Max) · 32.7s · $6,240</text>
+
+        <!-- region shading -->
+        <rect x="80" y="230" width="230" height="70" fill="#eef4f2" opacity=".55"/>
+        <text x="92" y="248" font-size="9.5" fill="#5c7d79">专用决策模型区：亚秒级 + 两位数美元</text>
+
+        <rect x="560" y="30" width="230" height="120" fill="#f6e9e2" opacity=".45"/>
+        <text x="572" y="142" font-size="9.5" fill="#a9502c">通用大模型区：十秒级 + 千美元级</text>
+
+        <text x="80" y="346" font-size="9" fill="#9aa0a8">数据：Artificial Analysis Decision Index v2（2026-11-09）。仅收录同时公布延迟与成本的条目；GLiDE v1.2（$780）等缺延迟数据未绘入。</text>
+      </svg>
+      <figcaption><b>图 7</b>　成本—延迟分布。两个区域之间不是“优化空间”，而是“架构差异”：一个按次前向计费，一个按生成 token 计费。</figcaption>
+    </figure>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>模型</th><th>Decision Index</th><th>每百万任务成本</th><th>单任务延迟</th></tr></thead>
+        <tbody>
+          <tr><td>Claude Haiku 5.5 (Max)</td><td>77</td><td>$6,240</td><td>32.65 s</td></tr>
+          <tr><td>GPT-6 Luna (Max)</td><td>76</td><td>$1,530</td><td>11.34 s</td></tr>
+          <tr><td>Drex Max v1.1</td><td>73</td><td>$102</td><td>275 ms</td></tr>
+          <tr><td>GLiDE v1.2</td><td>73</td><td>$780</td><td>—</td></tr>
+          <tr><td>Mammoth 27B</td><td>72</td><td>—</td><td>—</td></tr>
+          <tr><td>Celeris-1.1 Decision</td><td>—</td><td>$14</td><td>56 ms</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size:12px;color:#71767f">Decision Index v2 的评分公式为 <code>50×(1+Accuracy−Brier)</code>，即把校准直接算进分数。这也是为什么“准确率相近但 Brier 更差”的模型会掉 3–5 分。<span class="tag t-test">第三方评测</span></p>
+
+    <h3><span class="idx">6.4</span>六个已经暴露的局限</h3>
+
+    <div class="grid g2">
+      <div class="mini rv">
+        <div class="h">① 极端置信度处校准失效</div>
+        <p>自报 80–95% 的样本实际 64% 正确；6.6% 样本的正确标签被赋成零概率——一旦下游用“概率 &gt; 0 才保留”做过滤，这类样本会被静默丢弃。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">② 数值、算术、贴线判断是硬伤</div>
+        <p>190 次财报任务实测：4 家公司增速分档全对；但“16.83% vs 分界 17%”这类贴线题 10 次全错，且把握 &gt; 80%。删掉原口径数据后仍全错，把握更高。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">③ 长输入与长视频衰减</div>
+        <p>海尔中文版整章中报 5 次被接口拒收；VideoJev 虽有两阶段训练与长视频基准，但公开材料未给出衰减量化。长上下文仍是风险点而非已解决问题。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">④ 不可溯源</div>
+        <p>输出只有概率，没有解题过程。判断错了无法定位依据，只能靠外部日志与人工复核。这对审计场景是结构性缺陷。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">⑤ 训练集污染与分布漂移</div>
+        <p>公开基准题目可能进入训练数据；线上状态分布又与训练集不同。Lev 的实测显示，浅层读出在新数据源上正确率从 94.8% 掉到 78.9%，而置信度没跟着降。</p>
+      </div>
+      <div class="mini rv">
+        <div class="h">⑥ 复杂任务必须拆小</div>
+        <p>反钓鱼整封邮件判断准确率 62.6%，低于 Claude Haiku 的 81.3%。拆成“发件域名是否可疑 / 是否索要凭据 / 是否制造紧迫感”三个小判断后才有意义。</p>
+      </div>
+    </div>
+
+    <div class="note">
+      <b>关于“零幻觉”：</b>架构上确实不可能输出选项之外的 D，但“不会编选项”不等于“不会选错”。官方演示里 14 个含糊案例只答对 10 个。对外表述建议改为“输出类型安全、概率可校准”，而不是“不犯错”。<span class="tag t-test">社区实测</span>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 07 工程落地 ================= -->
+<section class="sec" id="s7">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">07</div><h2>落地：把它放在流水线的哪个位置</h2></div>
+    <p class="lede">决策模型不是替代 Agent，而是插进 Agent 循环里的三个检查点。<strong>放对位置，收益是数量级的；放错位置，只是把错误提前了。</strong></p>
+
+    <h3><span class="idx">7.1</span>三个检查点与阈值分档</h3>
+
+    <figure class="rv">
+      <svg viewBox="0 0 860 260" role="img" aria-label="Agent 循环中的三个检查点">
+        <defs><marker id="a4" markerWidth="7" markerHeight="7" refX="5" refY="2.5" orient="auto"><path d="M0,0 L5,2.5 L0,5 z" fill="#9aa0a8"/></marker></defs>
+        <!-- loop -->
+        <rect x="0" y="30" width="130" height="52" fill="#fff" stroke="#e3dfd6"/>
+        <text x="65" y="52" font-size="10.5" text-anchor="middle" fill="#3b4048">用户意图</text>
+        <text x="65" y="68" font-size="9" text-anchor="middle" fill="#9aa0a8">自然语言</text>
+        <line x1="130" y1="56" x2="158" y2="56" stroke="#9aa0a8" marker-end="url(#a4)"/>
+
+        <rect x="160" y="30" width="140" height="52" fill="#eef4f2" stroke="#cfdedb"/>
+        <text x="230" y="50" font-size="10" text-anchor="middle" fill="#1f5f5b" font-weight="600">① 模型路由</text>
+        <text x="230" y="66" font-size="8.5" text-anchor="middle" fill="#5c7d79">该用哪个模型/工具</text>
+        <line x1="300" y1="56" x2="328" y2="56" stroke="#9aa0a8" marker-end="url(#a4)"/>
+
+        <rect x="330" y="30" width="140" height="52" fill="#fff" stroke="#e3dfd6"/>
+        <text x="400" y="50" font-size="10" text-anchor="middle" fill="#3b4048">执行 / 调用</text>
+        <text x="400" y="66" font-size="8.5" text-anchor="middle" fill="#9aa0a8">工具 · 检索 · 生成</text>
+        <line x1="470" y1="56" x2="498" y2="56" stroke="#9aa0a8" marker-end="url(#a4)"/>
+
+        <rect x="500" y="30" width="140" height="52" fill="#eef4f2" stroke="#cfdedb"/>
+        <text x="570" y="50" font-size="10" text-anchor="middle" fill="#1f5f5b" font-weight="600">② 工具风险检查</text>
+        <text x="570" y="66" font-size="8.5" text-anchor="middle" fill="#5c7d79">这一步该不该放行</text>
+        <line x1="640" y1="56" x2="668" y2="56" stroke="#9aa0a8" marker-end="url(#a4)"/>
+
+        <rect x="670" y="30" width="140" height="52" fill="#eef4f2" stroke="#cfdedb"/>
+        <text x="740" y="50" font-size="10" text-anchor="middle" fill="#1f5f5b" font-weight="600">③ 结果验证</text>
+        <text x="740" y="66" font-size="8.5" text-anchor="middle" fill="#5c7d79">输出是否可信</text>
+
+        <!-- threshold tiers -->
+        <line x1="0" y1="110" x2="860" y2="110" stroke="#e3dfd6"/>
+        <text x="0" y="132" font-size="10.5" font-weight="600" fill="#3b4048">置信度分档策略（示例，阈值必须用自己的数据重定）</text>
+
+        <rect x="0" y="146" width="278" height="86" fill="#f4f8f7" stroke="#cfdedb"/>
+        <text x="14" y="168" font-size="11" font-weight="700" fill="#1f5f5b">p ≥ 0.8</text>
+        <text x="14" y="188" font-size="9.5" fill="#3b4048">自动执行</text>
+        <text x="14" y="206" font-size="9" fill="#71767f">前提：该分档实测准确率已达业务线</text>
+        <text x="14" y="222" font-size="9" fill="#71767f">例：邮件分诊流水线整体 96%</text>
+
+        <rect x="292" y="146" width="278" height="86" fill="#fbfaf6" stroke="#e3dfd6"/>
+        <text x="306" y="168" font-size="11" font-weight="700" fill="#a8862c">0.5 ≤ p &lt; 0.8</text>
+        <text x="306" y="188" font-size="9.5" fill="#3b4048">保守处理</text>
+        <text x="306" y="206" font-size="9" fill="#71767f">加人工复核、降级到规则、</text>
+        <text x="306" y="222" font-size="9" fill="#71767f">或转交大模型</text>
+
+        <rect x="584" y="146" width="276" height="86" fill="#f6e9e2" stroke="#ecd5c9"/>
+        <text x="598" y="168" font-size="11" font-weight="700" fill="#a9502c">p &lt; 0.5</text>
+        <text x="598" y="188" font-size="9.5" fill="#3b4048">回退 / 转人工 / 丢弃</text>
+        <text x="598" y="206" font-size="9" fill="#71767f">不要用“最高分选项”硬答</text>
+        <text x="598" y="222" font-size="9" fill="#71767f">低置信度才是这个模型的价值</text>
+      </svg>
+      <figcaption><b>图 8</b>　三个检查点与分档策略。分档的意义在于：模型的价值不只在“答对”，更在“知道自己不确定”。</figcaption>
+    </figure>
+
+    <h3><span class="idx">7.2</span>适用与不适用</h3>
+    <div class="grid g2">
+      <div class="mini rv" style="border-top:2px solid #1f5f5b">
+        <div class="h">适合</div>
+        <p>· 答案空间已知且有限（路由、分类、审核、重排）<br>
+           · 人类看一眼就能判断，不需要多步推导<br>
+           · 需要做成千上万次，单次成本敏感<br>
+           · 需要把“不确定”显式交给下游处理<br>
+           · 大批量文档标注、引用支持检查、提示注入检测</p>
+      </div>
+      <div class="mini rv" style="border-top:2px solid #a9502c">
+        <div class="h">不适合</div>
+        <p>· 开放式答案、写回复、总结、生成代码<br>
+           · 算术、计数、日期比较、精确字符串操作<br>
+           · 需要多步隐藏推理才能得出结论<br>
+           · 需要从无边界空间直接抽值<br>
+           · 直接“看屏幕”（只能吃文本或结构化状态）</p>
+      </div>
+    </div>
+
+    <h3><span class="idx">7.3</span>选型建议</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>你的场景</th><th>建议路线</th><th>理由</th></tr></thead>
+        <tbody>
+          <tr><td>固定几类标签的批量分类</td><td>微调编码器（Laya 类）</td><td>延迟 8–16ms，显存 1–6GB，成本最低；无需零样本泛化</td></tr>
+          <tr><td>类别经常变、要零样本</td><td>解码器 + 决策头（Jev / APUS 类）</td><td>换候选不用重训，靠底座语义理解；代价是模型更大</td></tr>
+          <tr><td>难题不能掉分、成本可让</td><td>双系统（JEV-27B-VL 类）</td><td>低置信度才唤醒大模型，平均成本仍远低于全程大模型</td></tr>
+          <tr><td>有原生循环底座、想省 token</td><td>循环深度（Lev 类）</td><td>用圈数代替思维链；但底座必须预训练时已具备循环能力</td></tr>
+          <tr><td>视频时序定位 / 视频问答</td><td>VideoJev 类联合打分</td><td>定位与问答共用一套打分逻辑，4B 与 35B-A3B 两档可选</td></tr>
+          <tr><td>音频事件、声纹、VAD</td><td>Qwen-Audio-Jev</td><td>权重与技术报告已公开，单 GPU 可跑；Tiny 版 160ms 更新一次</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3><span class="idx">7.4</span>一个被低估的用法：级联里的“第一道闸”</h3>
+    <p>综述给出的级联收益并不夸张：受错误相关性限制，最多提升 1.5–2.0 个百分点。但在边缘编排场景里，中位客户端决策延迟降 15.9%–26.5%，无缓存时端到端低 11.1%–25.3%，每次正确完成的 API 费用低 69.0%–70.6%。<span class="tag t-paper">论文结论</span></p>
+    <p>更实用的一个数字来自分流实验：JevBench-Hard 111 道题，4B 决策模型独立做对 82 道、耗时 4.90 秒；全程交给大模型做对 99 道、耗时 300 秒；按置信度挑出 42 道交给大模型，共做对 97 道、耗时 140 秒——<strong>比全程大模型少对 2 道，省时约 53%</strong>。</p>
+  </div>
+</section>
+
+<!-- ================= 08 来源 ================= -->
+<section class="sec" id="s8">
+  <div class="inner">
+    <div class="sec-head"><div class="sec-num">08</div><h2>参考来源与证据分级</h2></div>
+    <p class="lede">本报告不使用任何未公开的内部数据。所有数字均可追溯到下列公开材料；冲突处并列保留，未做取舍或平均。</p>
+
+    <h4>一手材料（论文 / 技术报告 / 官方文档）</h4>
+    <ul class="src">
+      <li><div class="d">2026-11-30</div><div class="t">Qwen-Audio-Jev 技术报告与模型卡（阿里千问音频团队）：40 层 MoE、隐藏维 2048、256 专家激活 8 个；三支线性头；Tiny 版 AISHELL-4 流式 VAD 92.03%<span class="who">论文结论</span></div></li>
+      <li><div class="d">2026-11-13</div><div class="t">VideoJev 技术报告：决定态/候选态共享 512 维空间、两阶段训练（30%/70%）、软 IoU 损失、4B 与 35B-A3B 两档<span class="who">论文结论</span></div></li>
+      <li><div class="d">2026-11-02</div><div class="t">Lev 循环决策模型技术报告：Ouro 1.4B/2.6B、Nanbeige4.2-3B；31,329 条训练数据；JevBench 一圈到四圈 +13.0pp（95% CI 7.4–19.0）<span class="who">论文结论</span></div></li>
+      <li><div class="d">2026-10-11</div><div class="t">JevAgentHarness（UIUC / Princeton / Google）：AGENTDECISION-4B，Qwen3-4B 底座，30.9% 训练状态跟在一次失误之后，新任务 91.5% vs Jev 82.0%<span class="who">论文结论</span></div></li>
+      <li><div class="d">2026-09-28</div><div class="t">书生·明决技术报告（上海 AI 实验室）：0.8B/2B/4B，七项平均 90.02，ECE 0.065，RTX 4090 延迟 44.16ms，温度校准 T=1.99242<span class="who">论文结论</span></div></li>
+      <li><div class="d">2026-09-26</div><div class="t">Jev 类模型系统性综述（国家科技图书文献中心）：10 篇论文场景；级联最多 +1.5–2.0pp；边缘编排延迟降 15.9%–26.5%<span class="who">论文结论</span></div></li>
+      <li><div class="d">2022–2025</div><div class="t">JEPA 系列：LeCun 立场论文（2022）、I-JEPA（<a href="https://arxiv.org/abs/2301.08243">arXiv:2301.08243</a>）、H-JEPA 综述（<a href="https://arxiv.org/abs/2306.02572">arXiv:2306.02572</a>）、V-JEPA 2（<a href="https://arxiv.org/abs/2506.09985">arXiv:2506.09985</a>）<span class="who">论文结论</span></div></li>
+    </ul>
+
+    <h4>官方口径（厂商宣称，未经独立复现）</h4>
+    <ul class="src">
+      <li><div class="d">2026-09-15</div><div class="t">TypeSafe AI 发布公告：Jev 为首个 System One Model；4000 万美元种子轮（DCVC 领投）；延迟 70–500ms、快 20–200 倍、便宜 40–400 倍；输出 token 免费、输入 $0.042/百万 token<span class="who">厂商宣称</span></div></li>
+      <li><div class="d">2026-09-21</div><div class="t">TypeSafe 全面开放公告：单请求上限 250 题、同 state 多题并行、鼓励 speculative fan-out；赠送 1.2 亿 token<span class="who">厂商宣称</span></div></li>
+      <li><div class="d">2026-10-10</div><div class="t">AutoTrust JEV-27B-VL 发布说明：Blocks-of-Experts 双系统；视觉决策榜 69.82（20 个参评模型第一）<span class="who">厂商宣称</span></div></li>
+    </ul>
+
+    <h4>第三方评测与社区实测</h4>
+    <ul class="src">
+      <li><div class="d">2026-11-09</div><div class="t">Artificial Analysis Decision Index v2：评分公式 50×(1+Accuracy−Brier)；6 项评测加权；成本与延迟对照表<span class="who">第三方评测</span></div></li>
+      <li><div class="d">2026-09</div><div class="t">Charly Poly 独立测试（Banking77，3 个随机种子）：macro-F1 0.782 vs ModernBERT 0.712；中位延迟 299ms vs BART 5131ms；80–95% 把握样本实际 64% 正确；6.6% 样本正确标签被赋零概率<span class="who">社区实测</span></div></li>
+      <li><div class="d">2026-09</div><div class="t">jevcal 校准实验（GitHub 开源项目，1,600 条 Civil Comments）：Platt 校准后 Brier 0.0837 → 0.0248，AUC 0.9264 不变<span class="who">社区实测</span></div></li>
+      <li><div class="d">2026-09-21</div><div class="t">190 次财报任务实测（腾讯新闻）：海尔收入归因 5/5 正确；美的贴线题 10/10 错且把握 &gt;80%；海尔中文整章 5 次被拒收<span class="who">社区实测</span></div></li>
+      <li><div class="d">2026-09-19</div><div class="t">APUS 开源复现 fast-browser-use（MIT）：Qwen3.5-9B 单次前向；M2 Pro 上 9B 跑通 79ms；权重 <a href="https://huggingface.co/apus-ailab/APUS-OpenJev-v1">huggingface.co/apus-ailab/APUS-OpenJev-v1</a><span class="who">社区实测</span></div></li>
+      <li><div class="d">2026-09-25</div><div class="t">AgentJev 全流程训练教程（Datawhale）：Qwen3-0.6B + 决策头全参微调；600 步 49 分钟；测试集 2,000 题 78.05% vs 基准 79.25%；数据集 LocallLaMA/typed-decisions（Apache-2.0）<span class="who">社区实测</span></div></li>
+      <li><div class="d">2026-09-29</div><div class="t">Laya 部署实测（数据派 THU）：ModernBERT 类编码器；GB10 上 p50 8.31ms（多语）/ 16.41ms（英文）；中文误路由时 confidence 从 1.0 掉到 0.50<span class="who">社区实测</span></div></li>
+    </ul>
+
+    <h4>媒体报道与评论（仅作背景，不作为数据依据）</h4>
+    <ul class="src">
+      <li><div class="d">2026-09-20 / 09-21</div><div class="t">界面新闻、腾讯新闻、网易硅星人、科学网等对 Jev 发布与首批实测的报道；含 3,282 条推文 400 万 token 花 $0.1282、1,018 篇论文分类 $0.08 等案例<span class="who">媒体解读</span></div></li>
+      <li><div class="d">2026-10-19</div><div class="t">《从 BERT、GPT 到 Jev》：判断 Jev 与开源实现的差距不在读出方式，而在读出方式之下的网络<span class="who">媒体解读</span></div></li>
+      <li><div class="d">2026-11-28</div><div class="t">JEPA 反事实世界模型报道：对事实预测器求两次值 + 残差复用，无需配对反事实数据<span class="who">媒体解读</span></div></li>
+    </ul>
+
+    <h4>未能核实、报告中已标注为缺失的部分</h4>
+    <ul class="src">
+      <li><div class="d">—</div><div class="t">TypeSafe 从未公开训练数据配方（来源、规模、配比、标注流程）。报告中“训练数据”一章全部为社区复现路径，不代表厂商实现</div></li>
+      <li><div class="d">—</div><div class="t">QJev（奇安信）作为决策模型无任何公开一手资料；奇安信侧公开的是 Q-GPT 安全大模型与“决策层—编排层—执行层”三层架构，与本主题不是同一对象</div></li>
+      <li><div class="d">—</div><div class="t">OneJev 无独立资料，仅在第三方榜单 OCR 文本中出现“Onelev 0.8B 36.9”，无法确认是否同一对象，故未纳入对比</div></li>
+      <li><div class="d">—</div><div class="t">VideoJev 长视频性能衰减无量化数据；公开材料只给出基准清单（Charades-STA、ActivityNet Captions、QVHighlights、LVBench、Video-MME、LongVideoBench、MLVU）与两阶段训练设计</div></li>
+      <li><div class="d">—</div><div class="t">Jev 与 JEPA 的机制对比无直接文献，报告中的对比结论为依据两侧公开机制自行归纳，非引用</div></li>
+    </ul>
+
+    <footer>
+      <b>方法说明</b>　本报告基于截至 2026-12-01 的公开材料整理。所有图表为自行绘制，数据点均标注来源性质；示意图（图 1、2、3、4、5、6、8）用于说明结构关系，不作为定量依据。厂商口径与第三方实测冲突时并列呈现，不做调和。<br>
+      <b>免责</b>　文中涉及的模型能力、价格与延迟均可能随版本更新变化，落地前请以官方最新文档与自有数据实测为准。<br>
+      <span style="display:inline-block;margin-top:10px">Jev 类决策模型技术调研 · 2026 年 12 月</span>
+    </footer>
+  </div>
+</section>
+
+</main>
+</div>
+
+<script>
+(function(){
+  var bar=document.getElementById('progress');
+  var links=[].slice.call(document.querySelectorAll('.rail nav a'));
+  var secs=links.map(function(a){return document.querySelector(a.getAttribute('href'));});
+
+  function onScroll(){
+    var h=document.documentElement;
+    var p=h.scrollTop/(h.scrollHeight-h.clientHeight||1);
+    bar.style.width=(p*100).toFixed(2)+'%';
+    var y=h.scrollTop+140, cur=0;
+    secs.forEach(function(s,i){ if(s && s.offsetTop<=y) cur=i; });
+    links.forEach(function(a,i){ a.classList.toggle('on', i===cur); });
+  }
+  window.addEventListener('scroll',onScroll,{passive:true});
+  onScroll();
+
+  // reveal
+  var rvs=[].slice.call(document.querySelectorAll('.rv'));
+  if('IntersectionObserver' in window){
+    var io=new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        if(e.isIntersecting){
+          e.target.classList.add('in');
+          var fills=e.target.querySelectorAll('.fill');
+          fills.forEach(function(f){ f.style.width=f.getAttribute('data-w')+'%'; });
+          io.unobserve(e.target);
+        }
+      });
+    },{threshold:.15,rootMargin:'0px 0px -40px 0px'});
+    rvs.forEach(function(el){io.observe(el);});
+  } else {
+    rvs.forEach(function(el){el.classList.add('in');});
+    [].forEach.call(document.querySelectorAll('.fill'),function(f){f.style.width=f.getAttribute('data-w')+'%';});
+  }
+})();
+</script>
+</body>
+</html>

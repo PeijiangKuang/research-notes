@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>调研报告库 · 技术调研与可视化</title>
+<meta name="description" content="个人技术调研报告库：决策模型、模型架构、训练方法等主题的可视化调研，每篇标注证据来源。">
+<meta name="theme-color" content="#f6f5f1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23f6f5f1'/%3E%3Crect x='11' y='11' width='10' height='10' fill='%231f5f5b' transform='rotate(45 16 16)'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="row">
+    <a class="brand" href="index.html">
+      <span class="mark"></span>
+      <span class="name" id="brandName">调研报告库</span>
+      <span class="en">Research Notes</span>
+    </a>
+    <nav class="topnav">
+      <a href="#reports">全部报告</a>
+      <a class="hide-sm" href="#about">关于</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="shell">
+
+    <!-- ============ Hero ============ -->
+    <section class="hero">
+      <div class="kicker">Research Library</div>
+      <h1>把调研写成<em>能翻的册子</em>，<br>而不是散落的文件。</h1>
+      <p class="sub" id="tagline">把零散的技术调研收进一个地方：每篇都标注证据来源，冲突的数字并列保留。</p>
+      <div class="meta">
+        <span><span class="dot"></span><b>共</b> <span id="totalCount">0</span> 篇报告</span>
+        <span><span class="dot"></span><b>最近更新</b> <span id="lastUpdated">—</span></span>
+        <span><span class="dot"></span><b>形式</b> 单文件 HTML · 无外部依赖</span>
+      </div>
+    </section>
+
+    <!-- ============ 工具条 ============ -->
+    <div class="toolbar" id="reports">
+      <div class="search">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#71767f" stroke-width="1.6">
+          <circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6 L14 14" stroke-linecap="round"/>
+        </svg>
+        <input id="q" type="search" placeholder="搜索标题、摘要或标签…" autocomplete="off" aria-label="搜索报告">
+      </div>
+      <div class="chips" id="chips"></div>
+      <div class="count" id="count">—</div>
+    </div>
+
+    <!-- ============ 列表 ============ -->
+    <section class="list" id="list" aria-live="polite"></section>
+
+    <!-- ============ 关于 ============ -->
+    <section id="about" style="margin-top:64px;padding-top:34px;border-top:1px solid var(--line)">
+      <h2 style="font-family:var(--serif);font-size:20px;font-weight:700;letter-spacing:.01em">关于这个库</h2>
+      <p style="font-size:14px;color:var(--ink-2);line-height:1.95;max-width:680px;margin-top:12px">
+        这里放的是我自己做的技术调研。每篇都尽量把话说清楚：哪些是厂商口径、哪些是论文里的实验、哪些是别人在自己数据上的实测，
+        分开标注；数字互相冲突就并列摆着，不取平均。图表是手绘的 SVG，不依赖任何外部服务，断网也能看。
+      </p>
+      <p style="font-size:14px;color:var(--ink-2);line-height:1.95;max-width:680px;margin-top:10px">
+        站点是纯静态的：新增一篇报告，只要把 HTML 放进 <code style="font-family:var(--mono);font-size:12.5px;background:#efece4;padding:1.5px 5px;color:#5a4a2e">reports/</code> 目录、
+        在清单里加一条记录，首页就会自动出现对应的卡片，不需要改页面结构。
+      </p>
+    </section>
+
+  </div>
+</main>
+
+<footer>
+  <div class="shell">
+    <div class="frow">
+      <div><b>调研报告库</b>　纯静态站点 · 无外部 CDN · 可直接托管</div>
+      <div>资料以各篇标注的截止日期为准</div>
+    </div>
+  </div>
+</footer>
+
+<script src="assets/reports.js"></script>
+<script>
+(function(){
+  "use strict";
+
+  var DATA = window.SITE_DATA || {site:{}, reports:[]};
+  var reports = (DATA.reports || []).slice();
+  var site = DATA.site || {};
+
+  /* ---------- 站点信息 ---------- */
+  if (site.title) {
+    document.getElementById("brandName").textContent = site.title;
+    document.title = site.title + " · 技术调研与可视化";
+  }
+  if (site.tagline) document.getElementById("tagline").textContent = site.tagline;
+
+  function fmtDate(s){
+    if(!s) return "—";
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+    return m ? (m[1] + "." + m[2] + "." + m[3]) : s;
+  }
+  function esc(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+
+  /* ---------- 概览数字 ---------- */
+  var dates = reports.map(function(r){return r.date;}).filter(Boolean).sort();
+  document.getElementById("totalCount").textContent = reports.length;
+  document.getElementById("lastUpdated").textContent = dates.length ? fmtDate(dates[dates.length - 1]) : "—";
+
+  /* ---------- 标签统计 ---------- */
+  var tagCount = {};
+  reports.forEach(function(r){
+    (r.tags || []).forEach(function(t){ tagCount[t] = (tagCount[t] || 0) + 1; });
+  });
+  var tags = Object.keys(tagCount).sort(function(a,b){
+    return tagCount[b] - tagCount[a] || a.localeCompare(b, "zh");
+  });
+
+  var state = { tag: "", q: "" };
+
+  /* ---------- 渲染筛选条 ---------- */
+  var chipsEl = document.getElementById("chips");
+  function renderChips(){
+    var html = '<button class="chip' + (state.tag === "" ? " on" : "") + '" data-tag="">全部<span class="n">' + reports.length + '</span></button>';
+    tags.forEach(function(t){
+      html += '<button class="chip' + (state.tag === t ? " on" : "") + '" data-tag="' + esc(t) + '">'
+            + esc(t) + '<span class="n">' + tagCount[t] + '</span></button>';
+    });
+    chipsEl.innerHTML = html;
+  }
+
+  /* ---------- 渲染列表 ---------- */
+  var listEl = document.getElementById("list");
+  var countEl = document.getElementById("count");
+
+  function matches(r){
+    if (state.tag && (r.tags || []).indexOf(state.tag) === -1) return false;
+    if (!state.q) return true;
+    var q = state.q.toLowerCase();
+    var hay = [r.title, r.subtitle, r.summary, (r.tags || []).join(" ")].join(" ").toLowerCase();
+    return hay.indexOf(q) !== -1;
+  }
+
+  function cardHTML(r, i){
+    var tagsHTML = (r.tags || []).map(function(t){ return '<span class="tag">' + esc(t) + '</span>'; }).join("");
+    var badge = r.badge ? '<span class="badge">' + esc(r.badge) + '</span>' : "";
+    var sub = r.subtitle ? '<p class="subt">' + esc(r.subtitle) + '</p>' : "";
+    return ''
+      + '<article class="card rv' + ((r.featured || i === 0) ? ' featured' : '') + '" style="transition-delay:' + Math.min(i * 45, 270) + 'ms">'
+      +   '<div class="date">' + fmtDate(r.date) + badge + '</div>'
+      +   '<div class="head"><h2><a href="' + esc(r.file) + '" target="_blank" rel="noopener">' + esc(r.title) + '</a></h2>' + sub + '</div>'
+      +   '<p class="sum">' + esc(r.summary || "（暂无摘要）") + '</p>'
+      +   '<div class="foot">'
+      +     '<div class="tags">' + tagsHTML + '</div>'
+      +     '<a class="open" href="' + esc(r.file) + '" target="_blank" rel="noopener">阅读'
+      +       '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">'
+      +       '<path d="M3 8h9M8.5 4l4 4-4 4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+      +     '</a>'
+      +   '</div>'
+      + '</article>';
+  }
+
+  function render(){
+    var shown = reports.filter(matches);
+    countEl.textContent = shown.length + " / " + reports.length + " 篇";
+
+    if (!shown.length){
+      listEl.innerHTML = ''
+        + '<div class="empty">'
+        +   '<div class="big">没有匹配的报告</div>'
+        +   '<div class="sm">换个关键词，或点「全部」看看。</div>'
+        + '</div>';
+      return;
+    }
+    listEl.innerHTML = shown.map(cardHTML).join("");
+
+    // 入场动画
+    var cards = listEl.querySelectorAll(".rv");
+    if ("IntersectionObserver" in window){
+      var io = new IntersectionObserver(function(es){
+        es.forEach(function(e){
+          if (e.isIntersecting){ e.target.classList.add("in"); io.unobserve(e.target); }
+        });
+      }, {threshold: .08, rootMargin: "0px 0px -30px 0px"});
+      cards.forEach(function(c){ io.observe(c); });
+    } else {
+      cards.forEach(function(c){ c.classList.add("in"); });
+    }
+  }
+
+  /* ---------- 交互 ---------- */
+  chipsEl.addEventListener("click", function(e){
+    var btn = e.target.closest(".chip");
+    if (!btn) return;
+    state.tag = btn.getAttribute("data-tag") || "";
+    renderChips();
+    render();
+  });
+
+  var timer = null;
+  document.getElementById("q").addEventListener("input", function(e){
+    var v = e.target.value.trim();
+    clearTimeout(timer);
+    timer = setTimeout(function(){ state.q = v; render(); }, 120);
+  });
+
+  renderChips();
+  render();
+})();
+</script>
+</body>
+</html>
